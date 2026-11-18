@@ -1,0 +1,14 @@
+[package]
+name = "planty-firmware"
+version = "0.1.0"
+edition = "2024"
+
+[lints.clippy]
+correctness = "deny"
+suspicious = "deny"
+complexity = "warn"
+perf = "warn"
+style = "warn"
+pedantic = "warn"
+
+[dependencies]

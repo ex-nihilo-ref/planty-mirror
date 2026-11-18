@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["firmware"]
+exclude = [
+    "Models",
+    "Board",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+authors = ["Philipp Rochlitz <philipp@rochlitz.info>"]
+
+[workspace.lints.rust]
+unsafe_code = "deny"

@@ -1,0 +1,13 @@
+[package]
+name = "planty-protocol"
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.228", default-features = false, features = [
+    "alloc"
+] }

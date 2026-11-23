@@ -9,6 +9,9 @@ rust-version = "1.95"
 name = "firmware"
 path = "./src/main.rs"
 
+harness = false
+bench = false
+
 [lints.clippy]
 correctness = "deny"
 suspicious = "deny"
@@ -18,31 +21,38 @@ style = "warn"
 pedantic = "warn"
 
 [dependencies]
-esp-hal = { version = "~1.2.2", features = ["esp32s31", "log-04", "unstable"] }
-esp-rtos = { version = "0.4.0", features = [
-    "embassy",
-    "esp-alloc",
-    "esp-radio",
-    "esp32s31",
-    "log-04",
-] }
-esp-bootloader-esp-idf = { version = "0.6.0", features = [
-    "esp32s31",
-    "log-04",
-] }
 esp-alloc = { version = "0.11.0", features = ["esp32s31"] }
 esp-backtrace = { version = "0.20.0", features = [
     "esp32s31",
     "panic-handler",
     "println",
 ] }
-esp-println = { version = "0.18.0", features = ["esp32s31", "log-04"] }
+esp-bootloader-esp-idf = { version = "0.6.0", features = [
+    "esp32s31",
+    "log-04",
+] }
+esp-hal = { version = "~1.2.2", features = [
+    "esp32s31", 
+    "log-04", 
+    "unstable"
+] }
+esp-println = { version = "0.18.0", features = [
+    "esp32s31", 
+    "log-04"
+] }
 esp-radio = { version = "1.0.0-beta.1", features = [
     "esp-alloc",
     "esp32s31",
     "log-04",
     "unstable",
     "wifi",
+] }
+esp-rtos = { version = "0.4.0", features = [
+    "embassy",
+    "esp-alloc",
+    "esp-radio",
+    "esp32s31",
+    "log-04",
 ] }
 
 embedded-io = "0.7.1"
@@ -54,15 +64,3 @@ embassy-time = { version = "0.5.0", features = ["log"] }
 critical-section = "1.2.0"
 static_cell = "2.1.1"
 log = "0.4.27"
-
-[profile.dev]
-opt-level = "s"
-
-[profile.release]
-codegen-units = 1
-debug = 2
-debug-assertions = false
-incremental = false
-lto = 'fat'
-opt-level = 's'
-overflow-checks = false

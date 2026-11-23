@@ -2,12 +2,14 @@
 *(This is a new version, the old repo moved [here](https://gitlab.com/ex_nihilo/planty_legacy).)*
 
 Planty is a full automatic robot for plants. It automates task from regular 
-watering to seeding. It heavily optimizes on build costs. If you want to know
-more about the development, I'll intent to report the progress more detailed
-[here](https://keyi.dev/planty).
+watering to seeding. It heavily optimizes the build cost compared to 
+[similar projects](https://farm.bot). If you want to know more about the 
+development, I (more or less regularly) report the progress in more detail
+[on my blog](https://keyi.dev/planty).
 
 # Structure
-As a large project there are several intertwined components.
+The Project consists of the Robot itself (including 3D-Models), a custom PCB,
+the firmware, and an application to control it.
 
 ## Board
 The electrical parts and their connections have gotten so complex that we've

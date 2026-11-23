@@ -1,8 +1,8 @@
 # Keep compilation settings in this file and user/runtime settings in `esp-config.toml`.
 include = ["esp-config.toml"]
 
-[target.riscv32imafc-unknown-none-elf]
-runner = "espflash flash --monitor --chip esp32s31"
+[unstable]
+build-std = ["alloc", "core"]
 
 [build]
 target = "riscv32imafc-unknown-none-elf"
@@ -16,5 +16,23 @@ rustflags = [
     "stack-protector=all",
 ]
 
-[unstable]
-build-std = ["alloc", "core"]
+
+[target.riscv32imafc-unknown-none-elf]
+runner = "espflash flash --monitor --chip esp32s31"
+
+[profile.dev]
+opt-level = "s"
+
+[profile.release]
+# LLVM can perform better optimizations using a single thread
+codegen-units = 1
+debug = 2
+debug-assertions = false
+incremental = false
+lto = 'fat'
+opt-level = 's'
+overflow-checks = false
+
+# Optimize esp-radio to be fast enough
+[profile.dev.package.esp-radio]
+opt-level = 3

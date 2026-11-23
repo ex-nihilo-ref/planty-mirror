@@ -69,7 +69,13 @@
           "thermal_relief_spoke_width": 0.5
         }
       },
-      "diff_pair_dimensions": [],
+      "diff_pair_dimensions": [
+        {
+          "gap": 0.0,
+          "via_gap": 0.0,
+          "width": 0.0
+        }
+      ],
       "drc_exclusions": [],
       "meta": {
         "version": 2
@@ -156,7 +162,7 @@
         "min_track_width": 0.2,
         "min_via_annular_width": 0.1,
         "min_via_diameter": 0.5,
-        "solder_mask_to_copper_clearance": 0.0,
+        "solder_mask_to_copper_clearance": 0.005,
         "use_height_for_length_calcs": true
       },
       "teardrop_options": [
@@ -206,7 +212,9 @@
           "td_width_to_size_filter_ratio": 0.9
         }
       ],
-      "track_widths": [],
+      "track_widths": [
+        0.0
+      ],
       "tuning_pattern_settings": {
         "diff_pair_defaults": {
           "corner_radius_percentage": 80,
@@ -233,7 +241,12 @@
           "spacing": 0.6
         }
       },
-      "via_dimensions": [],
+      "via_dimensions": [
+        {
+          "diameter": 0.0,
+          "drill": 0.0
+        }
+      ],
       "zones_allow_external_fillets": false
     },
     "ipc2581": {
@@ -515,6 +528,16 @@
         "via_diameter": 0.6,
         "via_drill": 0.3,
         "wire_width": 6
+      },
+      {
+        "clearance": 0.5,
+        "line_style": 1,
+        "name": "High_Power",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 0,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.5,
+        "tuning_profile": ""
       }
     ],
     "meta": {
@@ -522,7 +545,36 @@
     },
     "net_colors": {},
     "netclass_assignments": {},
-    "netclass_patterns": []
+    "netclass_patterns": [
+      {
+        "netclass": "High_Power",
+        "pattern": "VCC"
+      },
+      {
+        "netclass": "High_Power",
+        "pattern": "/Stammblatt/Motor0/MOT_(2A|2B|A1|B1)"
+      },
+      {
+        "netclass": "High_Power",
+        "pattern": "/Stammblatt/Motor1/MOT_(2A|2B|A1|B1)"
+      },
+      {
+        "netclass": "High_Power",
+        "pattern": "/Stammblatt/Motor2/MOT_(2A|2B|A1|B1)"
+      },
+      {
+        "netclass": "High_Power",
+        "pattern": "/Stammblatt/Motor3/MOT_(2A|2B|A1|B1)"
+      },
+      {
+        "netclass": "High_Power",
+        "pattern": "/Stammblatt/Relay0/RELAY_(BASE|NC|NO)"
+      },
+      {
+        "netclass": "High_Power",
+        "pattern": "/Stammblatt/Relay1/RELAY_(BASE|NC|NO)"
+      }
+    ]
   },
   "pcbnew": {
     "last_paths": {
@@ -615,14 +667,56 @@
           "label": "Datasheet",
           "name": "Datasheet",
           "show": true
+        },
+        {
+          "group_by": false,
+          "label": "Sim.Device",
+          "name": "Sim.Device",
+          "show": false
+        },
+        {
+          "group_by": false,
+          "label": "Sim.Pins",
+          "name": "Sim.Pins",
+          "show": false
+        },
+        {
+          "group_by": false,
+          "label": "MPN",
+          "name": "MPN",
+          "show": false
+        },
+        {
+          "group_by": false,
+          "label": "Beschreibung",
+          "name": "Description",
+          "show": false
+        },
+        {
+          "group_by": false,
+          "label": "MFG",
+          "name": "MFG",
+          "show": false
+        },
+        {
+          "group_by": false,
+          "label": "#",
+          "name": "${ITEM_NUMBER}",
+          "show": false
+        },
+        {
+          "group_by": false,
+          "label": "AIS-LIB",
+          "name": "AIS-LIB",
+          "show": false
         }
       ],
       "filter_string": "",
       "group_symbols": true,
       "include_excluded_from_bom": true,
-      "name": "Default Editing",
+      "name": "",
       "sort_asc": true,
-      "sort_field": "Referenz"
+      "sort_field": "Reference"
     },
     "bus_aliases": {},
     "connection_grid_size": 50.0,
@@ -653,6 +747,14 @@
     "meta": {
       "version": 1
     },
+    "ngspice": {
+      "fix_include_paths": true,
+      "meta": {
+        "version": 0
+      },
+      "model_mode": 4,
+      "workbook_filename": ""
+    },
     "page_layout_descr_file": "",
     "plot_directory": "",
     "reuse_designators": true,
@@ -670,7 +772,7 @@
         "uuid": "4ca06a84-e1eb-42d0-9c42-fe77082deccb"
       }
     ],
-    "used_designators": "#PWR1-40,#PWR101-126,#PWR201-210,#PWR301-310,#PWR401-410,#PWR501-510,#PWR601-631,#PWR701-710,#PWR801-804,#PWR901-904,A1-4,A201,A301,A401,A501,C1-13,C101-113,C201,C301,C401,C501,C601-605,C701-705,D1,D101-102,D601-606,D701-706,D801,D901,J1-2,J101-103,J201-203,J301-303,J401-403,J501-503,J601-609,J701,J801,J901,JP1,JP101,JP601-602,JP701,JP801,JP901,K801,K901,L1,L101-102,M1-4,M201,M301,M401,M501,Q601,Q701,Q801,Q901,R1-9,R101-109,R601-615,R701-707,SW1-6,SW101-102,SW201,SW301,SW401,SW501,U1-3,U101-107,U601-604,U701",
+    "used_designators": "#PWR1-40,#PWR101-126,#PWR201-210,#PWR301-310,#PWR401-410,#PWR501-510,#PWR601-643,#PWR701-711,#PWR801-805,#PWR901-905,#PWR1001-1004,#PWR1101-1108,#PWR1201-1204,A1-4,A201,A301,A401,A501,BT101,C1-13,C101-113,C201-202,C301-302,C401-402,C501-502,C601-611,C701-705,D1,D101-103,D601-606,D701-708,D801-802,D901-902,D1001-1004,D1101-1108,D1201-1204,F601,J1-2,J101-103,J201-204,J301-304,J401-404,J501-504,J601-615,J701-702,J801,J901,J1001,J1101-1102,J1201,JP1,JP101,JP601-607,JP701,JP801-802,JP901-902,JP1001,JP1101-1102,JP1201,K601-603,K801,K901,L1,L101-102,L601-602,M1-4,M201,M301,M401,M501,Q601-602,Q701,Q801,Q901,R1-9,R101-111,R601-619,R701-707,R801-803,R901-903,R1001-1002,R1101-1104,R1201-1202,SW1-6,SW101-102,SW201,SW301,SW401,SW501,TP101-104,TP601-602,TP701-702,TP801,TP901,TP1001,TP1101-1102,TP1201,U1-3,U101-107,U601-604,U701-703",
     "variants": []
   },
   "sheets": [
@@ -703,12 +805,24 @@
       "USB Programmer"
     ],
     [
-      "c75b9130-e5a2-4e63-8397-570866090ae5",
-      "Relays"
+      "55dea2c4-300b-4faa-9f8e-10842e7fb03e",
+      "Relay0"
     ],
     [
-      "0b225f52-7bb1-4a9c-8c67-6daa80cacc12",
-      "Relays1"
+      "ffa7db40-542f-4d06-9264-720a87be56f0",
+      "Relay1"
+    ],
+    [
+      "339584d7-b550-49b3-89d9-dbcc08cad0fd",
+      "USB Connector"
+    ],
+    [
+      "4bc9e13f-350d-46ae-b246-5a33e62effd6",
+      "USB Connector"
+    ],
+    [
+      "31acfc0b-cc6e-45b6-b1a2-fd0b9361d406",
+      "USB Connector1"
     ]
   ],
   "text_variables": {},

@@ -1,13 +1,25 @@
+use crate::{beet::Beet, camera::Camera};
+use egui::Sense;
+
 const APP_NAME: &str = "Open Garden";
 const VERSION_PERSON: &str = "Arthur Fallowfield";
 
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
-pub struct OpenGarden {}
+pub struct OpenGarden {
+    #[serde(skip)]
+    beet: Beet,
+    #[serde(skip)]
+    camera: Camera,
+}
 
+#[allow(clippy::derivable_impls)]
 impl Default for OpenGarden {
     fn default() -> Self {
-        Self {}
+        Self {
+            beet: Beet::default(),
+            camera: Camera::default(),
+        }
     }
 }
 
@@ -31,15 +43,21 @@ impl eframe::App for OpenGarden {
         egui::Panel::top("top_panel").show(ui, |ui| {
             header(ui);
         });
+        egui::Panel::bottom("bottom_panel").show(ui, |ui| {
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                footer(ui);
+            });
+        });
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading(APP_NAME);
             ui.separator();
 
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                footer(ui);
-                egui::warn_if_debug_build(ui);
-            });
+            let (response, painter) =
+                ui.allocate_painter(ui.available_size_before_wrap(), Sense::drag());
+
+            self.camera.update(ui, &response);
+            self.beet.draw(&painter, &response, &self.camera);
         });
     }
 }
@@ -56,7 +74,9 @@ fn header(ui: &mut egui::Ui) {
             ui.add_space(16.0);
         }
 
-        egui::widgets::global_theme_preference_buttons(ui);
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
+            egui::widgets::global_theme_preference_buttons(ui);
+        });
     });
 }
 
@@ -68,7 +88,10 @@ fn footer(ui: &mut egui::Ui) {
             env!("CARGO_PKG_VERSION"),
             VERSION_PERSON,
         ));
-        ui.hyperlink_to("planty", "https://gitlab.com/ex_nihilo/planty");
+        ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
         ui.label("!");
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
+            egui::warn_if_debug_build(ui);
+        });
     });
 }

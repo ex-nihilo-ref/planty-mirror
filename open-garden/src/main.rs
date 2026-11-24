@@ -17,7 +17,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "eframe template",
+        "Open Garden",
         native_options,
         Box::new(|cc| Ok(Box::new(OpenGarden::new(cc)))),
     )

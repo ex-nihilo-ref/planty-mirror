@@ -9,7 +9,6 @@ const VERSION_PERSON: &str = "Arthur Fallowfield";
 pub struct OpenGarden {
     #[serde(skip)]
     beet: Beet,
-    #[serde(skip)]
     camera: Camera,
 }
 
@@ -48,6 +47,12 @@ impl eframe::App for OpenGarden {
                 footer(ui);
             });
         });
+
+        egui::Panel::left("left_panel")
+            .min_size(200f32)
+            .show(ui, |ui| {
+                self.beet.tree_ui(ui);
+            });
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading(APP_NAME);

@@ -28,6 +28,10 @@ impl Plant {
             self.size * camera.scale,
         );
     }
+    pub fn tree_ui(&self, ui: &mut egui::Ui) -> bool {
+        ui.label(format!("pos: {},{}", self.pos.x, self.pos.y));
+        ui.button("Delete!").clicked()
+    }
 }
 
 /// Draws a small plant

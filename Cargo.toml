@@ -1,12 +1,7 @@
 [workspace]
 resolver = "3"
-members = [
-    "firmware"
-, "protocol"]
-exclude = [
-    "Models",
-    "Board",
-]
+members = ["firmware", "open-garden", "protocol"]
+exclude = ["Models", "Board"]
 
 [workspace.package]
 edition = "2024"
@@ -15,3 +10,11 @@ authors = ["Philipp Rochlitz <philipp@rochlitz.info>"]
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+[workspace.lints.clippy]
+correctness = "deny"
+suspicious = "deny"
+complexity = "warn"
+perf = "warn"
+style = "warn"
+pedantic = "warn"

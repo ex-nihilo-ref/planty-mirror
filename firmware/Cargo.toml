@@ -12,13 +12,8 @@ path = "./src/main.rs"
 harness = false
 bench = false
 
-[lints.clippy]
-correctness = "deny"
-suspicious = "deny"
-complexity = "warn"
-perf = "warn"
-style = "warn"
-pedantic = "warn"
+[lints]
+workspace = true
 
 [dependencies]
 esp-alloc = { version = "0.11.0", features = ["esp32s31"] }

@@ -1,8 +1,14 @@
 use egui::CollapsingHeader;
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2};
+use std::fmt::Write;
 
 use crate::camera::Camera;
 use crate::plant::Plant;
+
+const COORDINATE_LINE: Stroke = Stroke {
+    width: 0.5f32,
+    color: Color32::BLACK,
+};
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct Beet {
@@ -50,19 +56,16 @@ impl Default for Beet {
 
 impl Beet {
     pub fn draw(&mut self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
-        // Draw background
-        // painter.rect_filled(response.rect, 0f32, Color32::GREEN.gamma_multiply(0.2));
-
         // Draw origin
         painter.hline(
             response.rect.left()..=response.rect.right() + camera.origin.x,
             camera.world_to_screen(Pos2::ZERO).y,
-            Stroke::new(0.5f32, Color32::BLACK),
+            COORDINATE_LINE,
         );
         painter.vline(
             camera.world_to_screen(Pos2::ZERO).x,
             response.rect.top()..=response.rect.height() + camera.origin.y,
-            Stroke::new(0.5f32, Color32::BLACK),
+            COORDINATE_LINE,
         );
 
         // Draw soil
@@ -90,7 +93,7 @@ impl Beet {
             );
         }
 
-        // Draw info on cursor
+        // Draw size info
         painter.text(
             camera.world_to_screen(self.origin),
             Align2::LEFT_BOTTOM,
@@ -107,11 +110,25 @@ impl Beet {
 
         if let Some(pos_real) = response.hover_pos() {
             let pos = camera.screen_to_world(pos_real);
+
+            let mut info_text = format!("x={:.0}mm y={:.0}mm", pos.x, pos.y);
+
+            for plant in &self.plants {
+                if plant.touches(pos) {
+                    write!(
+                        info_text,
+                        "\nPlant at x={:.0}mm y={:.0}mm",
+                        plant.get_pos().x,
+                        plant.get_pos().y
+                    )
+                    .unwrap();
+                }
+            }
             // Draw hover text
             painter.text(
                 pos_real,
                 Align2::LEFT_TOP,
-                format!("x={:.0}mm y={:.0}mm", pos.x, pos.y),
+                info_text,
                 FontId::new(16f32, Monospace),
                 Color32::BLUE,
             );

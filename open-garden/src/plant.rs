@@ -65,7 +65,7 @@ impl Plant {
         self.selected
     }
 
-    pub fn touches(&mut self, pos: Pos2) -> bool {
+    pub fn touches(&self, pos: Pos2) -> bool {
         pos.distance(self.pos) <= self.size
     }
 }

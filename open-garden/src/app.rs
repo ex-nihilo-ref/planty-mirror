@@ -2,6 +2,7 @@ use crate::{beet::Beet, camera::Camera};
 use egui::{Align, Layout, Panel, Sense};
 
 const APP_NAME: &str = "Open Garden";
+
 const VERSION_PERSON: &str = "Arthur Fallowfield";
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -54,6 +55,9 @@ impl eframe::App for OpenGarden {
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading(APP_NAME);
+            if ui.button("Generate Path").clicked() {
+                self.beet.generate_path();
+            }
 
             let (response, painter) =
                 ui.allocate_painter(ui.available_size_before_wrap(), Sense::click_and_drag());

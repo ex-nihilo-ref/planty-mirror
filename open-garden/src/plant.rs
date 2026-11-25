@@ -22,6 +22,10 @@ impl Plant {
         }
     }
 
+    pub fn get_pos(&self) -> Pos2 {
+        self.pos
+    }
+
     pub fn render(&self, painter: &egui::Painter, camera: &Camera) {
         painter.add(CircleShape {
             center: camera.world_to_screen(self.pos),

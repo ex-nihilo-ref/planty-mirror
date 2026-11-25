@@ -6,10 +6,11 @@ use crate::plant::Plant;
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct Beet {
-    pos: Pos2,
+    origin: Pos2,
     size: Vec2,
     plants: Vec<Plant>,
     cursor: Option<Pos2>,
+    path: Vec<(Pos2, Pos2)>,
 }
 
 impl Default for Beet {
@@ -38,10 +39,11 @@ impl Default for Beet {
         }
 
         Self {
-            pos,
+            origin: pos,
             size,
             plants,
             cursor: None,
+            path: vec![],
         }
     }
 }
@@ -65,7 +67,10 @@ impl Beet {
 
         // Draw soil
         painter.rect(
-            Rect::from_min_size(camera.world_to_screen(self.pos), self.size * camera.scale),
+            Rect::from_min_size(
+                camera.world_to_screen(self.origin),
+                self.size * camera.scale,
+            ),
             2f32,
             Color32::from_rgb(160, 120, 80).gamma_multiply(0.5),
             Stroke::new(1f32, Color32::from_rgb(140, 115, 90).gamma_multiply(1.5)),
@@ -77,14 +82,22 @@ impl Beet {
             plant.render(painter, camera);
         }
 
+        for pair in &self.path {
+            painter.arrow(
+                camera.world_to_screen(pair.0),
+                camera.world_to_screen(pair.1) - camera.world_to_screen(pair.0),
+                Stroke::new(1f32, Color32::BLACK),
+            );
+        }
+
         // Draw info on cursor
         painter.text(
-            camera.world_to_screen(self.pos),
+            camera.world_to_screen(self.origin),
             Align2::LEFT_BOTTOM,
             format!(
                 "At: x={:.02}m y={:.02}m \nSize: {:.02}x{:.02}m²",
-                self.pos.x / 1000f32,
-                self.pos.y / 1000f32,
+                self.origin.x / 1000f32,
+                self.origin.y / 1000f32,
                 self.size.x / 1000f32,
                 self.size.y / 1000f32
             ),
@@ -123,18 +136,18 @@ impl Beet {
             }
 
             // Draw axis
-            if Rect::from_min_size(self.pos, self.size).contains(pos) {
+            if Rect::from_min_size(self.origin, self.size).contains(pos) {
                 painter.hline(
-                    camera.world_to_screen(self.pos).x
-                        ..=camera.world_to_screen(self.pos + self.size).x,
+                    camera.world_to_screen(self.origin).x
+                        ..=camera.world_to_screen(self.origin + self.size).x,
                     pos_real.y,
                     Stroke::new(0.5f32, Color32::GREEN),
                 );
 
                 painter.vline(
                     pos_real.x,
-                    camera.world_to_screen(self.pos).y
-                        ..=camera.world_to_screen(self.pos + self.size).y,
+                    camera.world_to_screen(self.origin).y
+                        ..=camera.world_to_screen(self.origin + self.size).y,
                     Stroke::new(0.5f32, Color32::RED),
                 );
             }
@@ -175,5 +188,17 @@ impl Beet {
         if let Some(index) = selected {
             self.plants.remove(index);
         }
+    }
+
+    pub fn generate_path(&mut self) {
+        self.path.clear();
+
+        let mut last_pos = self.origin;
+        for plant in self.plants.iter().filter(|p| p.selected()) {
+            let new_pos = plant.get_pos();
+            self.path.push((last_pos, new_pos));
+            last_pos = new_pos;
+        }
+        self.path.push((last_pos, self.origin));
     }
 }

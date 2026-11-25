@@ -7,17 +7,17 @@ const VERSION_PERSON: &str = "Arthur Fallowfield";
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct OpenGarden {
+    camera: Camera,
     #[serde(skip)]
     beet: Beet,
-    camera: Camera,
 }
 
 #[allow(clippy::derivable_impls)]
 impl Default for OpenGarden {
     fn default() -> Self {
         Self {
-            beet: Beet::default(),
             camera: Camera::default(),
+            beet: Beet::default(),
         }
     }
 }
@@ -56,7 +56,7 @@ impl eframe::App for OpenGarden {
             ui.heading(APP_NAME);
 
             let (response, painter) =
-                ui.allocate_painter(ui.available_size_before_wrap(), Sense::drag());
+                ui.allocate_painter(ui.available_size_before_wrap(), Sense::click_and_drag());
 
             self.camera.update(ui, &response);
             self.beet.draw(&painter, &response, &self.camera);

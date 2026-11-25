@@ -1,4 +1,5 @@
 use egui::CollapsingHeader;
+use egui::epaint::CircleShape;
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2};
 
 use crate::camera::Camera;
@@ -9,6 +10,7 @@ pub struct Beet {
     pos: Pos2,
     size: Vec2,
     plants: Vec<Plant>,
+    cursor: Option<Pos2>,
 }
 
 impl Default for Beet {
@@ -26,16 +28,6 @@ impl Default for Beet {
             }
         }
 
-        // for x in 0..10 {
-        //     for y in 0..10 {
-        //         #[allow(clippy::cast_precision_loss)]
-        //         plants.push(Plant::new(
-        //             Pos2::new((50 * x + 275) as f32 + pos.x, (50 * y + 50) as f32 + pos.y),
-        //             10f32,
-        //         ));
-        //     }
-        // }
-
         for x in 0..4 {
             for y in 0..10 {
                 #[allow(clippy::cast_precision_loss)]
@@ -45,21 +37,30 @@ impl Default for Beet {
                 ));
             }
         }
-        Self { pos, size, plants }
+
+        Self {
+            pos,
+            size,
+            plants,
+            cursor: None,
+        }
     }
 }
 
 impl Beet {
-    pub fn draw(&self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
-        // Origin
+    pub fn draw(&mut self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
+        // Draw background
+        // painter.rect_filled(response.rect, 0f32, Color32::GREEN.gamma_multiply(0.2));
+
+        // Draw origin
         painter.hline(
-            response.rect.left()..=response.rect.right(),
+            response.rect.left()..=response.rect.right() + camera.origin.x,
             camera.world_to_screen(Pos2::ZERO).y,
             Stroke::new(0.5f32, Color32::BLACK),
         );
         painter.vline(
             camera.world_to_screen(Pos2::ZERO).x,
-            response.rect.top()..=response.rect.height(),
+            response.rect.top()..=response.rect.height() + camera.origin.y,
             Stroke::new(0.5f32, Color32::BLACK),
         );
 
@@ -72,19 +73,12 @@ impl Beet {
             egui::StrokeKind::Outside,
         );
 
+        // Draw plants
         for plant in &self.plants {
             plant.render(painter, camera);
         }
 
-        // Viewport Border
-        painter.rect(
-            response.rect,
-            2f32,
-            Color32::TRANSPARENT,
-            Stroke::new(1f32, Color32::BLACK),
-            egui::StrokeKind::Inside,
-        );
-
+        // Draw info on cursor
         painter.text(
             camera.world_to_screen(self.pos),
             Align2::LEFT_BOTTOM,
@@ -99,8 +93,18 @@ impl Beet {
             Color32::BLACK,
         );
 
+        if let Some(pos) = self.cursor {
+            // painter.add(CircleShape {
+            //     center: camera.world_to_screen(pos),
+            //     radius: 10f32 * camera.scale,
+            //     fill: Color32::RED,
+            //     stroke: Stroke::NONE,
+            // });
+        }
+
         if let Some(pos_real) = response.hover_pos() {
             let pos = camera.screen_to_world(pos_real);
+            // Draw hover text
             painter.text(
                 pos_real,
                 Align2::LEFT_TOP,
@@ -108,6 +112,26 @@ impl Beet {
                 FontId::new(16f32, Monospace),
                 Color32::BLUE,
             );
+
+            if response.clicked() {
+                self.cursor = Some(pos);
+                let shift = response.ctx.input(|input| input.modifiers.shift);
+                if shift {
+                    for plant in &mut self.plants {
+                        if plant.touches(pos) {
+                            plant.select(!plant.selected());
+                        }
+                    }
+                } else {
+                    for plant in &mut self.plants {
+                        plant.select(false);
+                        if plant.touches(pos) {
+                            plant.select(true);
+                        }
+                    }
+                }
+            }
+
             // Draw axis
             if Rect::from_min_size(self.pos, self.size).contains(pos) {
                 painter.hline(
@@ -124,15 +148,23 @@ impl Beet {
                     Stroke::new(0.5f32, Color32::RED),
                 );
             }
+            // Viewport Border
+            painter.rect(
+                response.rect,
+                2f32,
+                Color32::TRANSPARENT,
+                Stroke::new(1f32, Color32::BLACK),
+                egui::StrokeKind::Inside,
+            );
         }
     }
 
     pub fn tree_ui(&mut self, ui: &mut egui::Ui) {
         let mut selected: Option<usize> = None;
         CollapsingHeader::new("Beet")
-            .default_open(false)
+            .default_open(true)
             .show(ui, |ui| {
-                if ui.button("add plant +").clicked() {
+                if ui.button("Add new plant (+)").clicked() {
                     self.plants.push(Plant::new(Pos2::new(0f32, 0f32), 50f32));
                 }
                 for (i, plant) in self.plants.iter().enumerate() {
@@ -145,6 +177,7 @@ impl Beet {
                         });
                 }
             });
+
         if let Some(index) = selected {
             self.plants.remove(index);
         }

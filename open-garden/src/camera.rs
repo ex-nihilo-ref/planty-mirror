@@ -47,6 +47,7 @@ impl Camera {
     pub fn update(&mut self, ui: &egui::Ui, response: &egui::Response) {
         self.origin = response.rect.min;
 
+        // TODO: this looks terrible, should be updated when time.
         let (dt, up, down, left, right, scroll, pinch) = ui.input(|input| {
             (
                 input.stable_dt.min(0.05),
@@ -63,7 +64,7 @@ impl Camera {
         let dir = Vec2::new(axis(left, right), axis(up, down)).normalized();
         let target = dir * PAN_SPEED;
 
-        // FIXME: Not sure if velocity is really needed. This seams not to be an application where
+        // TODO: Not sure if velocity is really needed. This seams not to be an application where
         // smooth navigation had any benefit.
         self.velocity += (target - self.velocity) * (1.0 - (-PAN_SMOOTHING * dt).exp());
         if dir == Vec2::ZERO && self.velocity.length() < 1.0 {

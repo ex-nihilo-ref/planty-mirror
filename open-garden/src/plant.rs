@@ -8,11 +8,18 @@ pub struct Plant {
     pos: Pos2,
     /// Radius of the Plant in mm
     size: f32,
+
+    #[serde(skip)]
+    selected: bool,
 }
 
 impl Plant {
     pub fn new(pos: Pos2, size: f32) -> Self {
-        Self { pos, size }
+        Self {
+            pos,
+            size,
+            selected: false,
+        }
     }
 
     pub fn render(&self, painter: &egui::Painter, camera: &Camera) {
@@ -20,7 +27,14 @@ impl Plant {
             center: camera.world_to_screen(self.pos),
             radius: self.size * camera.scale,
             fill: Color32::TRANSPARENT,
-            stroke: Stroke::new(1f32, Color32::BLACK),
+            stroke: Stroke::new(
+                1f32,
+                if self.selected {
+                    Color32::BLUE
+                } else {
+                    Color32::BLACK
+                },
+            ),
         });
         draw_plant(
             painter,
@@ -28,9 +42,27 @@ impl Plant {
             self.size * camera.scale,
         );
     }
+
     pub fn tree_ui(&self, ui: &mut egui::Ui) -> bool {
-        ui.label(format!("pos: {},{}", self.pos.x, self.pos.y));
+        let color = if self.selected {
+            Color32::BLUE
+        } else {
+            Color32::WHITE
+        };
+        ui.colored_label(color, format!("pos: {},{}", self.pos.x, self.pos.y));
         ui.button("Delete!").clicked()
+    }
+
+    pub fn select(&mut self, select: bool) {
+        self.selected = select
+    }
+
+    pub fn selected(&self) -> bool {
+        self.selected
+    }
+
+    pub fn touches(&mut self, pos: Pos2) -> bool {
+        pos.distance(self.pos) <= self.size
     }
 }
 

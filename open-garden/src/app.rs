@@ -1,5 +1,5 @@
 use crate::{beet::Beet, camera::Camera};
-use egui::Sense;
+use egui::{Align, Layout, Panel, Sense};
 
 const APP_NAME: &str = "Open Garden";
 const VERSION_PERSON: &str = "Arthur Fallowfield";
@@ -39,24 +39,21 @@ impl eframe::App for OpenGarden {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::Panel::top("top_panel").show(ui, |ui| {
+        Panel::top("top_panel").show(ui, |ui| {
             header(ui);
         });
-        egui::Panel::bottom("bottom_panel").show(ui, |ui| {
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+        Panel::bottom("bottom_panel").show(ui, |ui| {
+            ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                 footer(ui);
             });
         });
-
-        egui::Panel::left("left_panel")
-            .min_size(200f32)
-            .show(ui, |ui| {
-                self.beet.tree_ui(ui);
-            });
+        Panel::left("left_panel").show(ui, |ui| {
+            self.beet.tree_ui(ui);
+            ui.take_available_space();
+        });
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading(APP_NAME);
-            ui.separator();
 
             let (response, painter) =
                 ui.allocate_painter(ui.available_size_before_wrap(), Sense::drag());
@@ -79,7 +76,7 @@ fn header(ui: &mut egui::Ui) {
             ui.add_space(16.0);
         }
 
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
+        ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
             egui::widgets::global_theme_preference_buttons(ui);
         });
     });
@@ -95,7 +92,7 @@ fn footer(ui: &mut egui::Ui) {
         ));
         ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
         ui.label("!");
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
+        ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
             egui::warn_if_debug_build(ui);
         });
     });

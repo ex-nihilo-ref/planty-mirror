@@ -1,5 +1,4 @@
 use egui::CollapsingHeader;
-use egui::epaint::CircleShape;
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2};
 
 use crate::camera::Camera;
@@ -93,15 +92,6 @@ impl Beet {
             Color32::BLACK,
         );
 
-        if let Some(pos) = self.cursor {
-            // painter.add(CircleShape {
-            //     center: camera.world_to_screen(pos),
-            //     radius: 10f32 * camera.scale,
-            //     fill: Color32::RED,
-            //     stroke: Stroke::NONE,
-            // });
-        }
-
         if let Some(pos_real) = response.hover_pos() {
             let pos = camera.screen_to_world(pos_real);
             // Draw hover text
@@ -164,9 +154,13 @@ impl Beet {
         CollapsingHeader::new("Beet")
             .default_open(true)
             .show(ui, |ui| {
-                if ui.button("Add new plant (+)").clicked() {
-                    self.plants.push(Plant::new(Pos2::new(0f32, 0f32), 50f32));
-                }
+                ui.add_enabled_ui(self.cursor.is_some(), |ui| {
+                    if ui.button("New plant (+)").clicked()
+                        && let Some(pos) = self.cursor
+                    {
+                        self.plants.push(Plant::new(pos, 50f32));
+                    }
+                });
                 for (i, plant) in self.plants.iter().enumerate() {
                     CollapsingHeader::new(format!("Plant #{i}"))
                         .default_open(false)

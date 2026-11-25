@@ -54,7 +54,7 @@ impl Plant {
     }
 
     pub fn select(&mut self, select: bool) {
-        self.selected = select
+        self.selected = select;
     }
 
     pub fn selected(&self) -> bool {

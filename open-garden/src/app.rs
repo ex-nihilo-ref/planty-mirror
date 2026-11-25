@@ -1,5 +1,5 @@
 use crate::{beet::Beet, camera::Camera};
-use egui::{Align, Layout, Panel, Sense};
+use egui::{Align, Layout, Panel, ScrollArea, Sense};
 
 const APP_NAME: &str = "Open Garden";
 
@@ -49,8 +49,10 @@ impl eframe::App for OpenGarden {
             });
         });
         Panel::left("left_panel").show(ui, |ui| {
-            self.beet.tree_ui(ui);
-            ui.take_available_space();
+            ScrollArea::vertical().show(ui, |ui| {
+                self.beet.tree_ui(ui);
+                ui.take_available_space();
+            });
         });
 
         egui::CentralPanel::default().show(ui, |ui| {

@@ -1,0 +1,163 @@
+# .gitlab-ci.yml
+image: "rust:latest"
+
+stages:
+    - test
+    - build
+    - deploy
+
+variables:
+    # RUSTFLAGS: "-Dwarnings"
+    CARGO_HOME: "$CI_PROJECT_DIR/.cargo"
+    CARGO_TERM_COLOR: always
+    CARGO_INCREMENTAL: "0"
+    TRUNK_VERSION: "0.21.14"
+
+    HOST_PACKAGES: "--workspace --exclude planty-firmware"
+    FIRMWARE_TARGET: "riscv32imafc-unknown-none-elf"
+
+default:
+    interruptible: true
+    before_script:
+        - rustc --version
+        - cargo --version
+    cache:
+        key: 
+            files:
+                - Cargo.lock
+            prefix: "$CI_JOB_NAME"
+        fallback_keys:
+            - "$CI_JOB_NAME-$CI_DEFAULT_BRANCH"
+        paths:
+            - ".cargo/registry/"
+            - ".cargo/git/"
+            - "target/"
+
+.linux_deps: &linux_deps
+    - apt-get update -qq && apt-get install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev
+    - rustc --version
+    - cargo --version
+
+.firmware_setup: &firmware_setup
+    - cd firmware
+    - rustup toolchain install --profile minimal
+    - rustc --version
+    - cargo --version
+
+# TEST
+cargo:format:
+    stage: test
+    cache: []
+    script:
+        - rustup component add rustfmt
+        - cargo fmt --all -- --check
+
+cargo:clippy:
+    stage: test
+    before_script: *linux_deps
+    script:
+        - rustup component add clippy
+        - cargo clippy --locked --workspace --exclude planty-firmware
+
+cargo:clippy:firmware:
+    stage: test
+    before_script: *firmware_setup
+    script:
+        - rustup component add clippy
+        - cargo clippy --locked
+
+cargo:test:
+    stage: test
+    before_script: *linux_deps
+    script:
+        - cargo test --locked --workspace --exclude planty-firmware
+
+#BUILD
+
+build:linux:
+    stage: build
+    before_script: *linux_deps
+    script:
+        - cargo build --locked --release -p planty-open-garden
+    artifacts:
+        paths:
+            - target/release/planty-open-garden
+        expire_in: 1 week
+
+build:firmware:
+    stage: build
+    before_script: *firmware_setup
+    script:
+        - cargo build --locked --release
+    artifacts:
+        paths:
+            - target/$FIRMWARE_TARGET/release/firmware
+        expire_in: 1 week
+ 
+build:wasm:
+    stage: build
+    # allow_failure: true
+    # rules:
+    #   - if: "$CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH"
+    script:
+      - curl -sSfL "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C /usr/local/bin
+      - trunk --version
+      - rustup target add wasm32-unknown-unknown
+
+      - cd open-garden
+      - trunk build --release --public-url "${CI_PAGES_URL}/demo/"
+      - mkdir -p ../public/demo
+      - cp -r dist/. ../public/demo/
+    
+    artifacts:
+        paths:
+            - public/demo
+        expire_in: 1 week
+
+rustdoc:
+    stage: build
+    before_script: *firmware_setup
+    # allow_failure: true
+    # rules:
+    #   - if: "$CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH"
+    script:
+        - cargo doc --locked --no-deps
+        - mkdir -p ../public/doc
+        - cp -r ../target/$FIRMWARE_TARGET/doc/. ../public/doc/
+    artifacts:
+        paths:
+            - public/doc
+        expire_in: 1 week
+
+
+
+pages:
+    stage: deploy
+    interruptible: false
+    cache: []
+    rules:
+        - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    needs:
+        - job: build:wasm
+          artifacts: true
+        - job: rustdoc
+          artifacts: true
+    script:
+        - |
+          cat > public/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head><meta charset="utf-8"><title>Planty</title></head>
+          <body>
+              <h1>Planty</h1>
+              <ul>
+                  <li><a href="demo/">Open Garden (web demo)</a></li>
+                  <li><a href="doc/firmware/">Firmware documentation</a></li>
+              </ul>
+          </body>
+          </html>
+          EOF
+        - find public -maxdepth 2
+    artifacts:
+        paths:
+            - public

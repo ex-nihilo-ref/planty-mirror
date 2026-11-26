@@ -58,13 +58,13 @@ impl Beet {
     pub fn draw(&mut self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
         // Draw origin
         painter.hline(
-            response.rect.left()..=response.rect.right() + camera.origin.x,
+            response.rect.x_range(),
             camera.world_to_screen(Pos2::ZERO).y,
             COORDINATE_LINE,
         );
         painter.vline(
             camera.world_to_screen(Pos2::ZERO).x,
-            response.rect.top()..=response.rect.height() + camera.origin.y,
+            response.rect.y_range(),
             COORDINATE_LINE,
         );
 

@@ -29,6 +29,10 @@ impl Default for Camera {
 }
 
 impl Camera {
+    pub fn reset(&mut self) {
+        *self = Camera::default();
+    }
+
     pub fn world_to_screen(&self, world: Pos2) -> Pos2 {
         self.origin + (world.to_vec2() + self.position.to_vec2()) * self.scale
     }

@@ -1,7 +1,9 @@
 {
-  "name": "Open Garden",
-  "short_name": "planty-open-garden",
-  "icons": [
+    "id": "/index.html",
+    "start_url": "./index.html",
+    "name": "Open Garden",
+    "short_name": "planty-open-garden",
+    "icons": [
         {
             "src": "./assets/favicon-512x512.png",
             "sizes": "512x512",
@@ -10,14 +12,11 @@
         },
         {
             "src": "./assets/favicon.svg",
-            "type": "image/svg",
-            "purpose": "any maskable"
-        }
-  ],
-  "lang": "en-US",
-  "id": "/index.html",
-  "start_url": "./index.html",
-  "display": "standalone",
-  "background_color": "white",
-  "theme_color": "white"
+            "type": "image/svg+xml",
+        } 
+    ],
+    "lang": "en-US",
+    "display": "standalone",
+    "background_color": "white",
+    "theme_color": "white"
 }

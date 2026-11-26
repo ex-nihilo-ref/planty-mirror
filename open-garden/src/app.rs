@@ -32,6 +32,57 @@ impl OpenGarden {
             OpenGarden::default()
         }
     }
+
+    fn header(&mut self, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            let is_web = cfg!(target_arch = "wasm32");
+            if !is_web {
+                ui.menu_button("File", |ui| {
+                    if ui.button("Quit").clicked() {
+                        ui.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    if ui.button("Copy garden to clipboard").clicked() {
+                        todo!()
+                    }
+                    if ui.button("Past garden from clipboard").clicked() {
+                        todo!()
+                    }
+                });
+                ui.menu_button("View", |ui| {
+                    if ui.button("Reset").clicked() {
+                        self.camera.reset();
+                    }
+                    if ui.button("Zoom in").clicked() {
+                        todo!()
+                    }
+                    if ui.button("Zoom out").clicked() {
+                        todo!()
+                    }
+                });
+                ui.add_space(16.0);
+            }
+
+            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
+                egui::widgets::global_theme_preference_buttons(ui);
+            });
+        });
+    }
+
+    fn footer(ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.label(format!(
+                "Open Garden version {} ({}) | part of ",
+                env!("CARGO_PKG_VERSION"),
+                VERSION_PERSON,
+            ));
+            ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
+            ui.label("!");
+            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
+                egui::warn_if_debug_build(ui);
+            });
+        });
+    }
 }
 
 impl eframe::App for OpenGarden {
@@ -41,11 +92,11 @@ impl eframe::App for OpenGarden {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         Panel::top("top_panel").show(ui, |ui| {
-            header(ui);
+            self.header(ui);
         });
         Panel::bottom("bottom_panel").show(ui, |ui| {
             ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                footer(ui);
+                Self::footer(ui);
             });
         });
         Panel::left("left_panel").show(ui, |ui| {
@@ -68,38 +119,4 @@ impl eframe::App for OpenGarden {
             self.beet.draw(&painter, &response, &self.camera);
         });
     }
-}
-
-fn header(ui: &mut egui::Ui) {
-    egui::MenuBar::new().ui(ui, |ui| {
-        let is_web = cfg!(target_arch = "wasm32");
-        if !is_web {
-            ui.menu_button("File", |ui| {
-                if ui.button("Quit").clicked() {
-                    ui.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            });
-            ui.add_space(16.0);
-        }
-
-        ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
-            egui::widgets::global_theme_preference_buttons(ui);
-        });
-    });
-}
-
-fn footer(ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.label(format!(
-            "Open Garden version {} ({}) | part of ",
-            env!("CARGO_PKG_VERSION"),
-            VERSION_PERSON,
-        ));
-        ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
-        ui.label("!");
-        ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
-            egui::warn_if_debug_build(ui);
-        });
-    });
 }

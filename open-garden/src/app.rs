@@ -1,5 +1,5 @@
 use crate::{beet::Beet, camera::Camera};
-use egui::{Align, Layout, Panel, ScrollArea, Sense};
+use egui::{Align, Event, Layout, Panel, ScrollArea, Sense};
 
 const APP_NAME: &str = "Open Garden";
 
@@ -120,5 +120,18 @@ impl eframe::App for OpenGarden {
             self.camera.update(ui, &response);
             self.beet.draw(&painter, &response, &self.camera);
         });
+
+        let clip_text = ui.input(|r| {
+            r.events.iter().find_map(|e| match e {
+                Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        if let Some(text) = clip_text {
+            match serde_json::from_str(&text) {
+                Ok(beet) => self.beet = beet,
+                Err(_e) => {}
+            }
+        }
     }
 }

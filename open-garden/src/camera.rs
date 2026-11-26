@@ -48,21 +48,26 @@ impl Camera {
         self.scale = new;
     }
 
+    //TODO zoom to center
+    pub fn zoom(&mut self, factor: f32) {
+        self.zoom_at(self.position, factor);
+    }
+
     pub fn update(&mut self, ui: &egui::Ui, response: &egui::Response) {
         self.origin = response.rect.min;
 
-        // TODO: this looks terrible, should be updated when time.
-        let (dt, up, down, left, right, scroll, pinch) = ui.input(|input| {
-            (
-                input.stable_dt.min(0.05),
-                input.key_down(egui::Key::ArrowUp) || input.key_down(egui::Key::W),
-                input.key_down(egui::Key::ArrowDown) || input.key_down(egui::Key::S),
-                input.key_down(egui::Key::ArrowLeft) || input.key_down(egui::Key::A),
-                input.key_down(egui::Key::ArrowRight) || input.key_down(egui::Key::D),
-                input.smooth_scroll_delta.y,
-                input.zoom_delta(),
-            )
+        let dt = ui.input(|reader| reader.stable_dt).min(0.05);
+        let up =
+            ui.input(|reader| reader.key_down(egui::Key::ArrowUp) || reader.key_down(egui::Key::W));
+        let down = ui
+            .input(|reader| reader.key_down(egui::Key::ArrowDown) || reader.key_down(egui::Key::S));
+        let left = ui
+            .input(|reader| reader.key_down(egui::Key::ArrowLeft) || reader.key_down(egui::Key::A));
+        let right = ui.input(|reader| {
+            reader.key_down(egui::Key::ArrowRight) || reader.key_down(egui::Key::D)
         });
+        let scroll = ui.input(|reader| reader.smooth_scroll_delta.y);
+        let pinch = ui.input(egui::InputState::zoom_delta);
 
         let axis = |pos: bool, neg: bool| f32::from(pos) - f32::from(neg);
         let dir = Vec2::new(axis(left, right), axis(up, down)).normalized();

@@ -44,21 +44,21 @@ impl OpenGarden {
                         ui.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     if ui.button("Copy garden to clipboard").clicked() {
-                        todo!()
+                        ui.ctx().copy_text(
+                            serde_json::to_string(&self.beet).expect("Failed to serialise beet"),
+                        );
                     }
-                    if ui.button("Past garden from clipboard").clicked() {
-                        todo!()
-                    }
+                    //if ui.button("Past garden from clipboard").clicked() { }
                 });
                 ui.menu_button("View", |ui| {
                     if ui.button("Reset").clicked() {
                         self.camera.reset();
                     }
                     if ui.button("Zoom in").clicked() {
-                        todo!()
+                        self.camera.zoom(1.25f32);
                     }
                     if ui.button("Zoom out").clicked() {
-                        todo!()
+                        self.camera.zoom(0.75f32);
                     }
                 });
                 ui.add_space(16.0);

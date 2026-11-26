@@ -34,16 +34,15 @@ impl Plant {
         } else {
             Color32::BLACK
         };
-        painter.circle_stroke(
-            camera.world_to_screen(self.pos),
-            self.size * camera.scale,
-            Stroke::new(1f32, color),
-        );
-        draw_plant(
-            painter,
-            camera.world_to_screen(self.pos),
-            self.size * camera.scale,
-        );
+        let size = self.size * camera.scale;
+        let pos = camera.world_to_screen(self.pos);
+
+        painter.circle_stroke(pos, size, Stroke::new(1f32, color));
+        if size < 5f32 {
+            painter.circle_filled(pos, size.max(1.5), Color32::from_rgb(52, 125, 62));
+        } else {
+            draw_plant(painter, pos, size);
+        }
     }
 
     pub fn touches(&self, pos: Pos2) -> bool {

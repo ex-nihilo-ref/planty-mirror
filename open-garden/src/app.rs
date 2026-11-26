@@ -38,31 +38,30 @@ impl OpenGarden {
     fn header(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             let is_web = cfg!(target_arch = "wasm32");
-            if !is_web {
-                ui.menu_button("File", |ui| {
-                    if ui.button("Quit").clicked() {
-                        ui.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    if ui.button("Copy garden to clipboard").clicked() {
-                        ui.ctx().copy_text(
-                            serde_json::to_string(&self.beet).expect("Failed to serialise beet"),
-                        );
-                    }
-                    //if ui.button("Past garden from clipboard").clicked() { }
-                });
-                ui.menu_button("View", |ui| {
-                    if ui.button("Reset").clicked() {
-                        self.camera.reset();
-                    }
-                    if ui.button("Zoom in").clicked() {
-                        self.camera.zoom(1.25f32);
-                    }
-                    if ui.button("Zoom out").clicked() {
-                        self.camera.zoom(0.80f32);
-                    }
-                });
-                ui.add_space(16.0);
-            }
+            ui.menu_button("File", |ui| {
+                if !is_web && ui.button("Quit").clicked() {
+                    ui.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                if ui.button("Copy garden to clipboard").clicked() {
+                    ui.ctx().copy_text(
+                        serde_json::to_string(&self.beet).expect("Failed to serialise beet"),
+                    );
+                }
+                // TODO: this looks like it is not possible:
+                //if ui.button("Past garden from clipboard").clicked() { }
+            });
+            ui.menu_button("View", |ui| {
+                if ui.button("Reset").clicked() {
+                    self.camera.reset();
+                }
+                if ui.button("Zoom in").clicked() {
+                    self.camera.zoom(1.25f32);
+                }
+                if ui.button("Zoom out").clicked() {
+                    self.camera.zoom(0.80f32);
+                }
+            });
+            ui.add_space(16.0);
 
             ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
                 egui::widgets::global_theme_preference_buttons(ui);
@@ -130,7 +129,11 @@ impl eframe::App for OpenGarden {
         });
         if let Some(text) = clip_text {
             match serde_json::from_str(&text) {
-                Ok(beet) => self.beet = beet,
+                Ok(beet) => {
+                    self.beet = beet;
+                    // TODO: Check if putting it higher makes repaint unnecessary
+                    ui.ctx().request_repaint();
+                }
                 Err(_e) => {}
             }
         }

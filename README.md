@@ -59,10 +59,6 @@ cd open-garden
 trunk serve
 ```
  
-The app is served under `/demo/` (see `Trunk.toml`), so open
-<http://127.0.0.1:8080/demo/>.
- 
-
 ## Firmware
  
 The firmware needs the nightly toolchain, which is selected automatically by

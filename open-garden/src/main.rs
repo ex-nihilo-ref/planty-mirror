@@ -43,12 +43,22 @@ fn main() {
             .dyn_into::<web_sys::HtmlCanvasElement>()
             .expect("canvas was not a HtmlCanvasElement");
 
-        let _result = eframe::WebRunner::new()
+        let result = eframe::WebRunner::new()
             .start(
                 canvas,
                 eframe::WebOptions::default(),
                 Box::new(|cc| Ok(Box::new(OpenGarden::new(cc)))),
             )
             .await;
+        if let Some(element) = document.get_element_by_id("loading_text") {
+            match result {
+                Ok(()) => element.remove(),
+                Err(e) => {
+                    element
+                        .set_inner_html("<p>The app has crashed. See the developer console.</p>");
+                    panic!("Failed to start eframe: {e:?}");
+                }
+            }
+        }
     });
 }

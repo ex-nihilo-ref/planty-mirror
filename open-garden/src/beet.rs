@@ -112,7 +112,7 @@ impl Beet {
             }
         }
     }
-    #[allow(clippy::too_many_lines)]
+
     pub fn draw(&self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
         // Draw origin
         painter.hline(
@@ -156,7 +156,7 @@ impl Beet {
             camera.world_to_screen(self.origin),
             Align2::LEFT_BOTTOM,
             format!(
-                "At: x={:.02}m y={:.02}m \nSize: {:.02}x{:.02}m²",
+                "At: x={:.2}m y={:.2}m \nSize: {:.2}mx{:.2}m",
                 self.origin.x / 1000f32,
                 self.origin.y / 1000f32,
                 self.size.x / 1000f32,
@@ -165,6 +165,21 @@ impl Beet {
             FontId::new(20f32, Monospace),
             Color32::BLACK,
         );
+
+        // Draw cursor cross
+        if let Some(pos) = self.cursor {
+            let pos = camera.world_to_screen(pos);
+            painter.hline(
+                pos.x - 5f32..=pos.x + 5f32,
+                pos.y,
+                Stroke::new(1f32, Color32::RED),
+            );
+            painter.vline(
+                pos.x,
+                pos.y - 5f32..=pos.y + 5f32,
+                Stroke::new(1f32, Color32::RED),
+            );
+        }
 
         if let Some(pos_real) = response.hover_pos() {
             let pos = camera.screen_to_world(pos_real);
@@ -210,15 +225,15 @@ impl Beet {
                     Stroke::new(0.5f32, Color32::RED),
                 );
             }
-            // Viewport Border
-            painter.rect(
-                response.rect,
-                2f32,
-                Color32::TRANSPARENT,
-                Stroke::new(1f32, Color32::BLACK),
-                egui::StrokeKind::Inside,
-            );
         }
+        // Viewport Border
+        painter.rect(
+            response.rect,
+            2f32,
+            Color32::TRANSPARENT,
+            Stroke::new(1f32, Color32::BLACK),
+            egui::StrokeKind::Inside,
+        );
     }
 
     pub fn tree_ui(&mut self, ui: &mut egui::Ui) {
@@ -235,6 +250,7 @@ impl Beet {
                 let mut to_delete: Option<PlantId> = None;
                 for (id, plant) in &self.plants {
                     CollapsingHeader::new(format!("{} ({})", plant.name(), id.value()))
+                        .id_salt(id)
                         .default_open(false)
                         .show(ui, |ui| {
                             let color = if self.selected.contains(id) {
@@ -253,6 +269,8 @@ impl Beet {
                 }
                 if let Some(id) = to_delete {
                     self.plants.remove(&id);
+                    self.selected.retain(|s| *s != id);
+                    self.path.clear();
                 }
             });
     }

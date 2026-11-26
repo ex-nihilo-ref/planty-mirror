@@ -8,11 +8,12 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+planty-protocol = { path = "../protocol/" }
+serde = { workspace = true }
+
 egui = "0.37.0"
 eframe = { version = "0.37.0", features = ["persistence"] }
 log = "0.4.27"
-
-serde = { version = "1.0.219", features = ["derive"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = "0.11.8"

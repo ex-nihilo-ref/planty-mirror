@@ -1,4 +1,4 @@
-use egui::{Color32, Painter, Pos2, Shape, Stroke, epaint::CircleShape, vec2};
+use egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
 
 use crate::camera::Camera;
 
@@ -8,61 +8,33 @@ pub struct Plant {
     pos: Pos2,
     /// Radius of the Plant in mm
     size: f32,
-
-    #[serde(skip)]
-    selected: bool,
 }
 
 impl Plant {
     pub fn new(pos: Pos2, size: f32) -> Self {
-        Self {
-            pos,
-            size,
-            selected: false,
-        }
+        Self { pos, size }
     }
 
     pub fn get_pos(&self) -> Pos2 {
         self.pos
     }
 
-    pub fn render(&self, painter: &egui::Painter, camera: &Camera) {
-        painter.add(CircleShape {
-            center: camera.world_to_screen(self.pos),
-            radius: self.size * camera.scale,
-            fill: Color32::TRANSPARENT,
-            stroke: Stroke::new(
-                1f32,
-                if self.selected {
-                    Color32::BLUE
-                } else {
-                    Color32::BLACK
-                },
-            ),
-        });
+    pub fn render(&self, painter: &egui::Painter, camera: &Camera, selected: bool) {
+        let color = if selected {
+            Color32::BLUE
+        } else {
+            Color32::BLACK
+        };
+        painter.circle_stroke(
+            camera.world_to_screen(self.pos),
+            self.size * camera.scale,
+            Stroke::new(1f32, color),
+        );
         draw_plant(
             painter,
             camera.world_to_screen(self.pos),
             self.size * camera.scale,
         );
-    }
-
-    pub fn tree_ui(&self, ui: &mut egui::Ui) -> bool {
-        let color = if self.selected {
-            Color32::BLUE
-        } else {
-            Color32::WHITE
-        };
-        ui.colored_label(color, format!("pos: {},{}", self.pos.x, self.pos.y));
-        ui.button("Delete!").clicked()
-    }
-
-    pub fn select(&mut self, select: bool) {
-        self.selected = select;
-    }
-
-    pub fn selected(&self) -> bool {
-        self.selected
     }
 
     pub fn touches(&self, pos: Pos2) -> bool {

@@ -18,3 +18,8 @@ complexity = "warn"
 perf = "warn"
 style = "warn"
 pedantic = "warn"
+
+[workspace.dependencies]
+serde = { version = "1.0.228", default-features = false, features = [
+    "alloc"
+] }

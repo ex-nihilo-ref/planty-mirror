@@ -1,20 +1,28 @@
 use egui::CollapsingHeader;
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::camera::Camera;
-use crate::plant::Plant;
+use crate::plant::{self, Plant};
 
 const COORDINATE_LINE: Stroke = Stroke {
     width: 0.5f32,
     color: Color32::BLACK,
 };
 
+use planty_protocol::PlantId;
+
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct Beet {
     origin: Pos2,
     size: Vec2,
-    plants: Vec<Plant>,
+
+    plants: BTreeMap<PlantId, Plant>,
+    next_id: PlantId,
+
+    selected: Vec<PlantId>,
+
     cursor: Option<Pos2>,
     path: Vec<(Pos2, Pos2)>,
 }
@@ -26,7 +34,12 @@ impl Default for Beet {
         Self {
             origin,
             size,
-            plants: vec![],
+
+            plants: BTreeMap::default(),
+            next_id: PlantId::ZERO,
+
+            selected: vec![],
+
             cursor: None,
             path: vec![],
         }
@@ -38,7 +51,7 @@ impl Beet {
         for x in 0..5 {
             for y in 0..8 {
                 #[allow(clippy::cast_precision_loss)]
-                self.plants.push(Plant::new(
+                self.add_plant(Plant::new(
                     Pos2::new(
                         (50 * x + 25) as f32 + self.origin.x,
                         (100 * y + 50) as f32 + self.origin.y,
@@ -51,7 +64,7 @@ impl Beet {
         for x in 0..4 {
             for y in 0..10 {
                 #[allow(clippy::cast_precision_loss)]
-                self.plants.push(Plant::new(
+                self.add_plant(Plant::new(
                     Pos2::new(
                         (100 * x + 800) as f32 + self.origin.x,
                         (50 * y + 50) as f32 + self.origin.y,
@@ -60,6 +73,11 @@ impl Beet {
                 ));
             }
         }
+    }
+
+    pub fn add_plant(&mut self, plant: Plant) {
+        self.plants.insert(self.next_id, plant);
+        self.next_id.increment();
     }
 
     pub fn draw(&mut self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
@@ -88,8 +106,8 @@ impl Beet {
         );
 
         // Draw plants
-        for plant in &self.plants {
-            plant.render(painter, camera);
+        for (id, plant) in &self.plants {
+            plant.render(painter, camera, self.selected.contains(id));
         }
 
         for pair in &self.path {
@@ -120,7 +138,7 @@ impl Beet {
 
             let mut info_text = format!("x={:.0}mm y={:.0}mm", pos.x, pos.y);
 
-            for plant in &self.plants {
+            for plant in self.plants.values() {
                 if plant.touches(pos) {
                     write!(
                         info_text,
@@ -144,16 +162,20 @@ impl Beet {
                 self.cursor = Some(pos);
                 let shift = response.ctx.input(|input| input.modifiers.shift);
                 if shift {
-                    for plant in &mut self.plants {
+                    for (id, plant) in &self.plants {
                         if plant.touches(pos) {
-                            plant.select(!plant.selected());
+                            if let Some(index) = self.selected.iter().position(|val| id == val) {
+                                self.selected.remove(index);
+                            } else {
+                                self.selected.push(*id);
+                            }
                         }
                     }
                 } else {
-                    for plant in &mut self.plants {
-                        plant.select(false);
+                    self.selected.clear();
+                    for (id, plant) in &self.plants {
                         if plant.touches(pos) {
-                            plant.select(true);
+                            self.selected.push(*id);
                         }
                     }
                 }
@@ -187,7 +209,6 @@ impl Beet {
     }
 
     pub fn tree_ui(&mut self, ui: &mut egui::Ui) {
-        let mut selected: Option<usize> = None;
         CollapsingHeader::new("Beet")
             .default_open(true)
             .show(ui, |ui| {
@@ -195,34 +216,48 @@ impl Beet {
                     if ui.button("New plant (+)").clicked()
                         && let Some(pos) = self.cursor
                     {
-                        self.plants.push(Plant::new(pos, 50f32));
+                        self.add_plant(Plant::new(pos, 50f32));
                     }
                 });
-                for (i, plant) in self.plants.iter().enumerate() {
-                    CollapsingHeader::new(format!("Plant #{i}"))
+                let mut to_delete: Option<PlantId> = None;
+                for (id, plant) in &self.plants {
+                    CollapsingHeader::new(format!("Plant #{}", id.value()))
                         .default_open(false)
                         .show(ui, |ui| {
-                            if plant.tree_ui(ui) {
-                                selected = Some(i);
+                            let color = if self.selected.contains(id) {
+                                Color32::BLUE
+                            } else {
+                                Color32::WHITE
+                            };
+                            ui.colored_label(
+                                color,
+                                format!("Pos: {},{}", plant.get_pos().x, plant.get_pos().y),
+                            );
+                            if ui.button("Delete").clicked() {
+                                to_delete = Some(*id);
                             }
                         });
                 }
+                if let Some(id) = to_delete {
+                    self.plants.remove(&id);
+                }
             });
-
-        if let Some(index) = selected {
-            self.plants.remove(index);
-        }
     }
 
     pub fn generate_path(&mut self) {
         self.path.clear();
 
         let mut last_pos = self.origin;
-        for plant in self.plants.iter().filter(|p| p.selected()) {
-            let new_pos = plant.get_pos();
-            self.path.push((last_pos, new_pos));
-            last_pos = new_pos;
+        for id in &self.selected {
+            if let Some(plant) = self.plants.get(id) {
+                let new_pos = plant.get_pos();
+                self.path.push((last_pos, new_pos));
+                last_pos = new_pos;
+            } else {
+                unreachable!()
+            }
         }
+
         self.path.push((last_pos, self.origin));
     }
 }

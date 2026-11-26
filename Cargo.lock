@@ -3946,6 +3946,7 @@ dependencies = [
  "esp-radio",
  "esp-rtos",
  "log",
+ "planty-protocol",
  "static_cell",
 ]
 
@@ -3957,6 +3958,7 @@ dependencies = [
  "egui",
  "env_logger",
  "log",
+ "planty-protocol",
  "serde",
  "wasm-bindgen-futures",
  "web-sys",

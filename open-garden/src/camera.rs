@@ -15,6 +15,8 @@ pub struct Camera {
     pub origin: Pos2,
     #[serde(skip)]
     velocity: Vec2,
+    #[serde(skip)]
+    viewport_size: Vec2,
 }
 
 impl Default for Camera {
@@ -24,13 +26,16 @@ impl Default for Camera {
             position: Pos2::ZERO,
             origin: Pos2::ZERO,
             velocity: Vec2::ZERO,
+            viewport_size: Vec2::ZERO,
         }
     }
 }
 
 impl Camera {
     pub fn reset(&mut self) {
-        *self = Camera::default();
+        self.scale = 1f32;
+        self.position = Pos2::ZERO;
+        self.velocity = Vec2::ZERO;
     }
 
     pub fn world_to_screen(&self, world: Pos2) -> Pos2 {
@@ -50,22 +55,26 @@ impl Camera {
 
     //TODO zoom to center
     pub fn zoom(&mut self, factor: f32) {
-        self.zoom_at(self.position, factor);
+        let center = self.origin + self.viewport_size / 2f32;
+        self.zoom_at(center, factor);
     }
 
     pub fn update(&mut self, ui: &egui::Ui, response: &egui::Response) {
         self.origin = response.rect.min;
+        self.viewport_size = response.rect.size();
+
+        let keys_enabled = !ui.ctx().egui_wants_keyboard_input()
+            && !ui.input(|i| i.modifiers.command || i.modifiers.alt);
+
+        let held =
+            |keys: &[egui::Key]| keys_enabled && ui.input(|i| keys.iter().any(|k| i.key_down(*k)));
+
+        let up = held(&[egui::Key::ArrowUp, egui::Key::W]);
+        let down = held(&[egui::Key::ArrowDown, egui::Key::S]);
+        let left = held(&[egui::Key::ArrowLeft, egui::Key::A]);
+        let right = held(&[egui::Key::ArrowRight, egui::Key::D]);
 
         let dt = ui.input(|reader| reader.stable_dt).min(0.05);
-        let up =
-            ui.input(|reader| reader.key_down(egui::Key::ArrowUp) || reader.key_down(egui::Key::W));
-        let down = ui
-            .input(|reader| reader.key_down(egui::Key::ArrowDown) || reader.key_down(egui::Key::S));
-        let left = ui
-            .input(|reader| reader.key_down(egui::Key::ArrowLeft) || reader.key_down(egui::Key::A));
-        let right = ui.input(|reader| {
-            reader.key_down(egui::Key::ArrowRight) || reader.key_down(egui::Key::D)
-        });
         let scroll = ui.input(|reader| reader.smooth_scroll_delta.y);
         let pinch = ui.input(egui::InputState::zoom_delta);
 

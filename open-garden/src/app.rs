@@ -17,7 +17,7 @@ pub struct OpenGarden {
 impl Default for OpenGarden {
     fn default() -> Self {
         let mut beet = Beet::default();
-        beet.gereate_demo_plants();
+        beet.generate_demo_plants();
         Self {
             camera: Camera::default(),
             beet,
@@ -58,7 +58,7 @@ impl OpenGarden {
                         self.camera.zoom(1.25f32);
                     }
                     if ui.button("Zoom out").clicked() {
-                        self.camera.zoom(0.75f32);
+                        self.camera.zoom(0.80f32);
                     }
                 });
                 ui.add_space(16.0);
@@ -118,6 +118,7 @@ impl eframe::App for OpenGarden {
                 ui.allocate_painter(ui.available_size_before_wrap(), Sense::click_and_drag());
 
             self.camera.update(ui, &response);
+            self.beet.handle_input(&response, &self.camera);
             self.beet.draw(&painter, &response, &self.camera);
         });
 

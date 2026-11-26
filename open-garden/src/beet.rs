@@ -23,7 +23,10 @@ pub struct Beet {
 
     selected: Vec<PlantId>,
 
+    #[serde(skip)]
     cursor: Option<Pos2>,
+
+    #[serde(skip)]
     path: Vec<(Pos2, Pos2)>,
 }
 
@@ -47,7 +50,7 @@ impl Default for Beet {
 }
 
 impl Beet {
-    pub fn gereate_demo_plants(&mut self) {
+    pub fn generate_demo_plants(&mut self) {
         for x in 0..5 {
             for y in 0..8 {
                 #[allow(clippy::cast_precision_loss)]
@@ -82,8 +85,35 @@ impl Beet {
         self.next_id.increment();
     }
 
+    pub fn handle_input(&mut self, response: &egui::Response, camera: &Camera) {
+        if let Some(pos_real) = response.hover_pos() {
+            let pos = camera.screen_to_world(pos_real);
+            if response.clicked() {
+                self.cursor = Some(pos);
+                let shift = response.ctx.input(|input| input.modifiers.shift);
+                if shift {
+                    for (id, plant) in &self.plants {
+                        if plant.touches(pos) {
+                            if let Some(index) = self.selected.iter().position(|val| id == val) {
+                                self.selected.remove(index);
+                            } else {
+                                self.selected.push(*id);
+                            }
+                        }
+                    }
+                } else {
+                    self.selected.clear();
+                    for (id, plant) in &self.plants {
+                        if plant.touches(pos) {
+                            self.selected.push(*id);
+                        }
+                    }
+                }
+            }
+        }
+    }
     #[allow(clippy::too_many_lines)]
-    pub fn draw(&mut self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
+    pub fn draw(&self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
         // Draw origin
         painter.hline(
             response.rect.x_range(),
@@ -164,29 +194,6 @@ impl Beet {
                 Color32::BLUE,
             );
 
-            if response.clicked() {
-                self.cursor = Some(pos);
-                let shift = response.ctx.input(|input| input.modifiers.shift);
-                if shift {
-                    for (id, plant) in &self.plants {
-                        if plant.touches(pos) {
-                            if let Some(index) = self.selected.iter().position(|val| id == val) {
-                                self.selected.remove(index);
-                            } else {
-                                self.selected.push(*id);
-                            }
-                        }
-                    }
-                } else {
-                    self.selected.clear();
-                    for (id, plant) in &self.plants {
-                        if plant.touches(pos) {
-                            self.selected.push(*id);
-                        }
-                    }
-                }
-            }
-
             // Draw axis
             if Rect::from_min_size(self.origin, self.size).contains(pos) {
                 painter.hline(
@@ -233,7 +240,7 @@ impl Beet {
                             let color = if self.selected.contains(id) {
                                 Color32::BLUE
                             } else {
-                                Color32::WHITE
+                                ui.visuals().text_color()
                             };
                             ui.colored_label(
                                 color,
@@ -259,8 +266,6 @@ impl Beet {
                 let new_pos = plant.pos();
                 self.path.push((last_pos, new_pos));
                 last_pos = new_pos;
-            } else {
-                unreachable!()
             }
         }
 

@@ -2,7 +2,7 @@ use egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
 
 use crate::camera::Camera;
 
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Plant {
     name: String,
     /// Position of the Plant in mm

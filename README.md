@@ -4,7 +4,7 @@
 [![Blog](https://img.shields.io/badge/blog-keyi.dev%2Fplanty-orange)](https://keyi.dev/planty)
 [![Rust edition 2024](https://img.shields.io/badge/rust-edition%202024-informational?logo=rust)](https://doc.rust-lang.org/edition-guide/rust-2024/)
 
-Planty is a full automatic robot for plants. It automates task from regular 
+Planty is a fully automatic robot for plants. It automates tasks from regular 
 watering to seeding. It heavily optimizes the build cost compared to 
 [similar projects](https://farm.bot). If you want to know more about the 
 development, I report the current progress in more detail on
@@ -34,7 +34,7 @@ The electrical parts and their connections have become complex enough that a cus
 ## Design
 Design files and 3D models are in `Models/` and can be opened in FreeCAD.
 
-### Open Garden (desktop)
+## Open Garden (desktop)
 On Linux you need a few system libraries first, for example on Debian/Ubuntu:
  
 ```sh
@@ -47,7 +47,7 @@ Then run it from the repository root:
 cargo run --release -p planty-open-garden
 ```
  
-### Open Garden (web)
+## Open Garden (web)
  
 Install [Trunk](https://trunkrs.dev/) and the WebAssembly target, then serve
 the app locally:
@@ -63,7 +63,7 @@ The app is served under `/demo/` (see `Trunk.toml`), so open
 <http://127.0.0.1:8080/demo/>.
  
 
-### Firmware
+## Firmware
  
 The firmware needs the nightly toolchain, which is selected automatically by
 `firmware/rust-toolchain.toml`. **Cargo has to be run from inside `firmware/`,

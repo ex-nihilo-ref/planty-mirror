@@ -21,14 +21,28 @@ pub struct Beet {
 
 impl Default for Beet {
     fn default() -> Self {
-        let pos = Pos2::new(100f32, 100f32);
+        let origin = Pos2::new(100f32, 100f32);
         let size = Vec2::new(1200f32, 3000f32);
-        let mut plants = vec![];
+        Self {
+            origin,
+            size,
+            plants: vec![],
+            cursor: None,
+            path: vec![],
+        }
+    }
+}
+
+impl Beet {
+    pub fn gereate_demo_plants(&mut self) {
         for x in 0..5 {
             for y in 0..8 {
                 #[allow(clippy::cast_precision_loss)]
-                plants.push(Plant::new(
-                    Pos2::new((50 * x + 25) as f32 + pos.x, (100 * y + 50) as f32 + pos.y),
+                self.plants.push(Plant::new(
+                    Pos2::new(
+                        (50 * x + 25) as f32 + self.origin.x,
+                        (100 * y + 50) as f32 + self.origin.y,
+                    ),
                     15f32,
                 ));
             }
@@ -37,24 +51,17 @@ impl Default for Beet {
         for x in 0..4 {
             for y in 0..10 {
                 #[allow(clippy::cast_precision_loss)]
-                plants.push(Plant::new(
-                    Pos2::new((100 * x + 800) as f32 + pos.x, (50 * y + 50) as f32 + pos.y),
+                self.plants.push(Plant::new(
+                    Pos2::new(
+                        (100 * x + 800) as f32 + self.origin.x,
+                        (50 * y + 50) as f32 + self.origin.y,
+                    ),
                     20f32,
                 ));
             }
         }
-
-        Self {
-            origin: pos,
-            size,
-            plants,
-            cursor: None,
-            path: vec![],
-        }
     }
-}
 
-impl Beet {
     pub fn draw(&mut self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
         // Draw origin
         painter.hline(

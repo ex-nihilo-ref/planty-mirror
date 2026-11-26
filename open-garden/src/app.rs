@@ -16,9 +16,11 @@ pub struct OpenGarden {
 #[allow(clippy::derivable_impls)]
 impl Default for OpenGarden {
     fn default() -> Self {
+        let mut beet = Beet::default();
+        beet.gereate_demo_plants();
         Self {
             camera: Camera::default(),
-            beet: Beet::default(),
+            beet,
         }
     }
 }

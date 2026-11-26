@@ -4,6 +4,7 @@ use crate::camera::Camera;
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct Plant {
+    name: String,
     /// Position of the Plant in mm
     pos: Pos2,
     /// Radius of the Plant in mm
@@ -11,12 +12,20 @@ pub struct Plant {
 }
 
 impl Plant {
-    pub fn new(pos: Pos2, size: f32) -> Self {
-        Self { pos, size }
+    pub fn new(name: String, pos: Pos2, size: f32) -> Self {
+        Self { name, pos, size }
     }
 
-    pub fn get_pos(&self) -> Pos2 {
+    pub fn pos(&self) -> Pos2 {
         self.pos
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn size(&self) -> f32 {
+        self.size
     }
 
     pub fn render(&self, painter: &egui::Painter, camera: &Camera, selected: bool) {

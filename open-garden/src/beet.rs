@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::camera::Camera;
-use crate::plant::{self, Plant};
+use crate::plant::Plant;
 
 const COORDINATE_LINE: Stroke = Stroke {
     width: 0.5f32,
@@ -52,6 +52,7 @@ impl Beet {
             for y in 0..8 {
                 #[allow(clippy::cast_precision_loss)]
                 self.add_plant(Plant::new(
+                    "Lettuce".to_string(),
                     Pos2::new(
                         (50 * x + 25) as f32 + self.origin.x,
                         (100 * y + 50) as f32 + self.origin.y,
@@ -65,6 +66,7 @@ impl Beet {
             for y in 0..10 {
                 #[allow(clippy::cast_precision_loss)]
                 self.add_plant(Plant::new(
+                    "Romaine".to_string(),
                     Pos2::new(
                         (100 * x + 800) as f32 + self.origin.x,
                         (50 * y + 50) as f32 + self.origin.y,
@@ -80,6 +82,7 @@ impl Beet {
         self.next_id.increment();
     }
 
+    #[allow(clippy::too_many_lines)]
     pub fn draw(&mut self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
         // Draw origin
         painter.hline(
@@ -138,13 +141,16 @@ impl Beet {
 
             let mut info_text = format!("x={:.0}mm y={:.0}mm", pos.x, pos.y);
 
-            for plant in self.plants.values() {
+            for (id, plant) in &self.plants {
                 if plant.touches(pos) {
                     write!(
                         info_text,
-                        "\nPlant at x={:.0}mm y={:.0}mm",
-                        plant.get_pos().x,
-                        plant.get_pos().y
+                        "\n{} ({})\nx={:0}mm, y={:0}mm r={:0}",
+                        plant.name(),
+                        id.value(),
+                        plant.pos().x,
+                        plant.pos().y,
+                        plant.size()
                     )
                     .unwrap();
                 }
@@ -216,12 +222,12 @@ impl Beet {
                     if ui.button("New plant (+)").clicked()
                         && let Some(pos) = self.cursor
                     {
-                        self.add_plant(Plant::new(pos, 50f32));
+                        self.add_plant(Plant::new("New Plant".to_string(), pos, 50f32));
                     }
                 });
                 let mut to_delete: Option<PlantId> = None;
                 for (id, plant) in &self.plants {
-                    CollapsingHeader::new(format!("Plant #{}", id.value()))
+                    CollapsingHeader::new(format!("{} ({})", plant.name(), id.value()))
                         .default_open(false)
                         .show(ui, |ui| {
                             let color = if self.selected.contains(id) {
@@ -231,7 +237,7 @@ impl Beet {
                             };
                             ui.colored_label(
                                 color,
-                                format!("Pos: {},{}", plant.get_pos().x, plant.get_pos().y),
+                                format!("Pos: {},{}", plant.pos().x, plant.pos().y),
                             );
                             if ui.button("Delete").clicked() {
                                 to_delete = Some(*id);
@@ -250,7 +256,7 @@ impl Beet {
         let mut last_pos = self.origin;
         for id in &self.selected {
             if let Some(plant) = self.plants.get(id) {
-                let new_pos = plant.get_pos();
+                let new_pos = plant.pos();
                 self.path.push((last_pos, new_pos));
                 last_pos = new_pos;
             } else {

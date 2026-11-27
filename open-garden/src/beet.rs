@@ -6,50 +6,27 @@ use std::fmt::Write;
 use crate::camera::Camera;
 use crate::plant::Plant;
 
-const COORDINATE_LINE: Stroke = Stroke {
-    width: 0.5f32,
-    color: Color32::BLACK,
-};
-
 use planty_protocol::PlantId;
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct Beet {
-    origin: Pos2,
+    pub origin: Pos2,
     size: Vec2,
 
-    plants: BTreeMap<PlantId, Plant>,
+    pub plants: BTreeMap<PlantId, Plant>,
     next_id: PlantId,
-
-    selected: Vec<PlantId>,
-
-    #[serde(skip)]
-    cursor: Option<Pos2>,
-
-    #[serde(skip)]
-    path: Vec<(Pos2, Pos2)>,
 }
 
-impl Default for Beet {
-    fn default() -> Self {
-        let origin = Pos2::new(100f32, 100f32);
-        let size = Vec2::new(1200f32, 3000f32);
+impl Beet {
+    pub fn new(origin: Pos2, size: Vec2) -> Self {
         Self {
             origin,
             size,
 
             plants: BTreeMap::default(),
             next_id: PlantId::ZERO,
-
-            selected: vec![],
-
-            cursor: None,
-            path: vec![],
         }
     }
-}
-
-impl Beet {
     pub fn generate_demo_plants(&mut self) {
         for x in 0..5 {
             for y in 0..8 {
@@ -80,53 +57,14 @@ impl Beet {
         }
     }
 
+    /// Inserts a new plant into the beet, assigning it the next available `PlantId`
+    /// and incrementing the ID counter.
     pub fn add_plant(&mut self, plant: Plant) {
         self.plants.insert(self.next_id, plant);
         self.next_id.increment();
     }
 
-    pub fn handle_input(&mut self, response: &egui::Response, camera: &Camera) {
-        if let Some(pos_real) = response.hover_pos() {
-            let pos = camera.screen_to_world(pos_real);
-            if response.clicked() {
-                self.cursor = Some(pos);
-                let shift = response.ctx.input(|input| input.modifiers.shift);
-                if shift {
-                    for (id, plant) in &self.plants {
-                        if plant.touches(pos) {
-                            if let Some(index) = self.selected.iter().position(|val| id == val) {
-                                self.selected.remove(index);
-                            } else {
-                                self.selected.push(*id);
-                            }
-                        }
-                    }
-                } else {
-                    self.selected.clear();
-                    for (id, plant) in &self.plants {
-                        if plant.touches(pos) {
-                            self.selected.push(*id);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn draw(&self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
-        // Draw origin
-        painter.hline(
-            response.rect.x_range(),
-            camera.world_to_screen(Pos2::ZERO).y,
-            COORDINATE_LINE,
-        );
-        painter.vline(
-            camera.world_to_screen(Pos2::ZERO).x,
-            response.rect.y_range(),
-            COORDINATE_LINE,
-        );
-
-        // Draw soil
+    fn draw_soil(&self, painter: &egui::Painter, camera: &Camera) {
         painter.rect(
             Rect::from_min_size(
                 camera.world_to_screen(self.origin),
@@ -137,20 +75,9 @@ impl Beet {
             Stroke::new(1f32, Color32::from_rgb(140, 115, 90).gamma_multiply(1.5)),
             egui::StrokeKind::Outside,
         );
+    }
 
-        // Draw plants
-        for (id, plant) in &self.plants {
-            plant.render(painter, camera, self.selected.contains(id));
-        }
-
-        for pair in &self.path {
-            painter.arrow(
-                camera.world_to_screen(pair.0),
-                camera.world_to_screen(pair.1) - camera.world_to_screen(pair.0),
-                Stroke::new(1f32, Color32::BLACK),
-            );
-        }
-
+    fn draw_size_hint(&self, painter: &egui::Painter, camera: &Camera) {
         // Draw size info
         painter.text(
             camera.world_to_screen(self.origin),
@@ -165,21 +92,32 @@ impl Beet {
             FontId::new(20f32, Monospace),
             Color32::BLACK,
         );
+    }
 
-        // Draw cursor cross
-        if let Some(pos) = self.cursor {
-            let pos = camera.world_to_screen(pos);
-            painter.hline(
-                pos.x - 5f32..=pos.x + 5f32,
-                pos.y,
-                Stroke::new(1f32, Color32::RED),
-            );
-            painter.vline(
-                pos.x,
-                pos.y - 5f32..=pos.y + 5f32,
-                Stroke::new(1f32, Color32::RED),
+    pub fn draw(
+        &self,
+        painter: &egui::Painter,
+        response: &egui::Response,
+        camera: &Camera,
+        selected: &[PlantId],
+        path: &Vec<(Pos2, Pos2)>,
+    ) {
+        self.draw_soil(painter, camera);
+
+        // Draw plants
+        for (id, plant) in &self.plants {
+            plant.render(painter, camera, selected.contains(id));
+        }
+
+        for pair in path {
+            painter.arrow(
+                camera.world_to_screen(pair.0),
+                camera.world_to_screen(pair.1) - camera.world_to_screen(pair.0),
+                Stroke::new(1f32, Color32::BLACK),
             );
         }
+
+        self.draw_size_hint(painter, camera);
 
         if let Some(pos_real) = response.hover_pos() {
             let pos = camera.screen_to_world(pos_real);
@@ -226,6 +164,7 @@ impl Beet {
                 );
             }
         }
+
         // Viewport Border
         painter.rect(
             response.rect,
@@ -236,15 +175,21 @@ impl Beet {
         );
     }
 
-    pub fn tree_ui(&mut self, ui: &mut egui::Ui) {
+    pub fn tree_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        cursor: &mut Option<Pos2>,
+        selected: &mut Vec<PlantId>,
+        path: &mut Vec<(Pos2, Pos2)>,
+    ) {
         CollapsingHeader::new("Beet")
             .default_open(true)
             .show(ui, |ui| {
-                ui.add_enabled_ui(self.cursor.is_some(), |ui| {
+                ui.add_enabled_ui(cursor.is_some(), |ui| {
                     if ui.button("New plant (+)").clicked()
-                        && let Some(pos) = self.cursor
+                        && let Some(pos) = cursor
                     {
-                        self.add_plant(Plant::new("New Plant".to_string(), pos, 50f32));
+                        self.add_plant(Plant::new("New Plant".to_string(), *pos, 50f32));
                     }
                 });
                 let mut to_delete: Option<PlantId> = None;
@@ -253,7 +198,7 @@ impl Beet {
                         .id_salt(id)
                         .default_open(false)
                         .show(ui, |ui| {
-                            let color = if self.selected.contains(id) {
+                            let color = if selected.contains(id) {
                                 Color32::BLUE
                             } else {
                                 ui.visuals().text_color()
@@ -269,24 +214,9 @@ impl Beet {
                 }
                 if let Some(id) = to_delete {
                     self.plants.remove(&id);
-                    self.selected.retain(|s| *s != id);
-                    self.path.clear();
+                    selected.retain(|s| *s != id);
+                    path.clear();
                 }
             });
-    }
-
-    pub fn generate_path(&mut self) {
-        self.path.clear();
-
-        let mut last_pos = self.origin;
-        for id in &self.selected {
-            if let Some(plant) = self.plants.get(id) {
-                let new_pos = plant.pos();
-                self.path.push((last_pos, new_pos));
-                last_pos = new_pos;
-            }
-        }
-
-        self.path.push((last_pos, self.origin));
     }
 }

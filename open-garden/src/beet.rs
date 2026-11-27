@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::camera::Camera;
+use crate::edit::Edit;
 use crate::plant::Plant;
 
 use planty_protocol::PlantId;
@@ -49,6 +50,26 @@ impl Beet {
     pub fn generate_demo_plants(&mut self) {
         self.add_grid("Lettuce", 5, 8, vec2(50., 100.), vec2(25., 50.), 15.);
         self.add_grid("Romaine", 4, 10, vec2(100., 50.), vec2(800., 50.), 20.);
+    }
+
+    pub fn apply(&mut self, edit: Edit) -> Option<Edit> {
+        match edit {
+            Edit::Insert(id, plant) => {
+                self.plants.insert(id, plant);
+                if self.next_id <= id {
+                    self.next_id = id.next().expect("PlantId space exhausted");
+                }
+                Some(Edit::Remove(id))
+            }
+            Edit::Remove(id) => self.plants.remove(&id).map(|p| Edit::Insert(id, p)),
+            Edit::Batch(edits) => {
+                let mut inverses: Vec<Edit> =
+                    edits.into_iter().filter_map(|e| self.apply(e)).collect();
+                inverses.reverse();
+                (!inverses.is_empty()).then_some(Edit::Batch(inverses))
+            }
+            Edit::Replace(new) => Some(Edit::Replace(Box::new(std::mem::replace(self, *new)))),
+        }
     }
 
     pub fn add_plant(&mut self, plant: Plant) -> PlantId {
@@ -159,24 +180,17 @@ impl Beet {
         }
     }
 
-    pub fn tree_ui(
-        &mut self,
-        ui: &mut egui::Ui,
-        cursor: &mut Option<Pos2>,
-        selected: &mut Vec<PlantId>,
-        path: &mut Vec<(Pos2, Pos2)>,
-    ) {
+    pub fn alloc_id(&mut self) -> PlantId {
+        let id = self.next_id;
+        self.next_id = id.next().expect("PlantId space exhausted");
+        id
+    }
+
+    pub fn tree_ui(&mut self, ui: &mut egui::Ui, selected: &mut [PlantId]) -> Option<PlantId> {
+        let mut to_delete: Option<PlantId> = None;
         CollapsingHeader::new("Beet")
             .default_open(true)
             .show(ui, |ui| {
-                ui.add_enabled_ui(cursor.is_some(), |ui| {
-                    if ui.button("New plant (+)").clicked()
-                        && let Some(pos) = cursor
-                    {
-                        self.add_plant(Plant::new("New Plant".to_string(), *pos, 50f32));
-                    }
-                });
-                let mut to_delete: Option<PlantId> = None;
                 for (id, plant) in &self.plants {
                     CollapsingHeader::new(format!("{} ({})", plant.name(), id.value()))
                         .id_salt(id)
@@ -196,11 +210,7 @@ impl Beet {
                             }
                         });
                 }
-                if let Some(id) = to_delete {
-                    self.plants.remove(&id);
-                    selected.retain(|s| *s != id);
-                    path.clear();
-                }
             });
+        to_delete
     }
 }

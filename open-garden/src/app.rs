@@ -1,5 +1,13 @@
-use crate::{beet::Beet, camera::Camera};
-use egui::{Align, Color32, Event, Layout, Panel, Pos2, ScrollArea, Sense, Stroke, Vec2};
+use crate::camera::Camera;
+use crate::edit::Edit;
+use crate::history::History;
+use crate::{beet::Beet, plant::Plant};
+
+use egui::{
+    Align, Color32, Event, Key, KeyboardShortcut, Layout, Modifiers, Panel, Pos2, ScrollArea,
+    Sense, Stroke, Vec2,
+};
+
 use planty_protocol::PlantId;
 
 const APP_NAME: &str = "Open Garden";
@@ -22,6 +30,8 @@ pub struct OpenGarden {
     selected: Vec<PlantId>,
     #[serde(skip)]
     path: Vec<(Pos2, Pos2)>,
+    #[serde(skip)]
+    history: History,
 }
 
 impl Default for OpenGarden {
@@ -34,6 +44,7 @@ impl Default for OpenGarden {
             cursor: None,
             selected: vec![],
             path: vec![],
+            history: History::default(),
         }
     }
 }
@@ -48,9 +59,40 @@ impl OpenGarden {
         }
     }
 
+    fn commit(&mut self, edit: Edit) {
+        if let Some(inverse) = self.beet.apply(edit) {
+            self.history.record(inverse);
+            self.after_edit();
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.history.undo(&mut self.beet) {
+            self.after_edit();
+        }
+    }
+
+    fn redo(&mut self) {
+        if self.history.redo(&mut self.beet) {
+            self.after_edit();
+        }
+    }
+
+    fn after_edit(&mut self) {
+        let plants = &self.beet.plants;
+        self.selected.retain(|id| plants.contains_key(id));
+        self.path.clear();
+    }
+
+    fn delete_selected(&mut self) {
+        let edits: Vec<Edit> = self.selected.iter().map(|id| Edit::Remove(*id)).collect();
+        if !edits.is_empty() {
+            self.commit(Edit::Batch(edits));
+        }
+    }
+
     fn generate_path(&mut self) {
         self.path.clear();
-
         let mut last_pos = self.beet.origin;
         for id in &self.selected {
             if let Some(plant) = self.beet.plants.get(id) {
@@ -59,7 +101,6 @@ impl OpenGarden {
                 last_pos = new_pos;
             }
         }
-
         self.path.push((last_pos, self.beet.origin));
     }
 
@@ -70,6 +111,28 @@ impl OpenGarden {
                 if !is_web && ui.button("Quit").clicked() {
                     ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+                if ui
+                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
+                    .clicked()
+                {
+                    self.undo();
+                }
+                if ui
+                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                    .clicked()
+                {
+                    self.redo();
+                }
+                if ui
+                    .add_enabled(
+                        self.history.can_undo() || self.history.can_redo(),
+                        egui::Button::new("Clear history"),
+                    )
+                    .clicked()
+                {
+                    self.history.clear();
+                }
+
                 if ui.button("Copy garden to clipboard").clicked() {
                     ui.ctx().copy_text(
                         serde_json::to_string(&self.beet).expect("Failed to serialise beet"),
@@ -175,6 +238,7 @@ impl OpenGarden {
         }
     }
 
+    #[allow(clippy::unused_self)]
     fn draw_viewport_border(&self, painter: &egui::Painter, response: &egui::Response) {
         painter.rect(
             response.rect,
@@ -183,6 +247,34 @@ impl OpenGarden {
             Stroke::new(1f32, Color32::BLACK),
             egui::StrokeKind::Inside,
         );
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+
+        let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        let redo_a = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+        let redo_b = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+
+        let delete = KeyboardShortcut::new(Modifiers::NONE, Key::Delete);
+
+        let delete = ctx.input_mut(|i| i.consume_shortcut(&delete));
+        if delete {
+            self.delete_selected();
+        }
+
+        let (do_redo, do_undo) = ctx.input_mut(|i| {
+            let r = i.consume_shortcut(&redo_a) || i.consume_shortcut(&redo_b);
+            let u = !r && i.consume_shortcut(&undo);
+            (r, u)
+        });
+        if do_redo {
+            self.redo();
+        } else if do_undo {
+            self.undo();
+        }
     }
 }
 
@@ -202,21 +294,26 @@ impl eframe::App for OpenGarden {
         if let Some(text) = clip_text
             && let Ok(beet) = serde_json::from_str(&text)
         {
-            self.beet = beet;
+            self.commit(Edit::Replace(Box::new(beet)));
         }
 
         Panel::top("top_panel").show(ui, |ui| {
             self.header(ui);
         });
+
         Panel::bottom("bottom_panel").show(ui, |ui| {
             ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                 self.footer(ui);
             });
         });
+
         Panel::left("left_panel").show(ui, |ui| {
             ScrollArea::vertical().show(ui, |ui| {
-                self.beet
-                    .tree_ui(ui, &mut self.cursor, &mut self.selected, &mut self.path);
+                let to_delete = self.beet.tree_ui(ui, &mut self.selected);
+
+                if let Some(id) = to_delete {
+                    self.commit(Edit::Remove(id));
+                }
                 ui.take_available_space();
             });
         });
@@ -226,6 +323,15 @@ impl eframe::App for OpenGarden {
             if ui.button("Generate Path").clicked() {
                 self.generate_path();
             }
+            ui.add_enabled_ui(self.cursor.is_some(), |ui| {
+                if ui.button("New plant (+)").clicked()
+                    && let Some(pos) = self.cursor
+                {
+                    let id = self.beet.alloc_id();
+                    self.commit(Edit::Insert(id, Plant::new("New Plant".into(), pos, 50.0)));
+                }
+            });
+            self.handle_shortcuts(ui.ctx());
 
             let (response, painter) =
                 ui.allocate_painter(ui.available_size_before_wrap(), Sense::click_and_drag());
@@ -244,4 +350,26 @@ impl eframe::App for OpenGarden {
             self.draw_viewport_border(&painter, &response);
         });
     }
+}
+
+#[test]
+fn undo_redo_roundtrip() {
+    let mut beet = Beet::new(Pos2::ZERO, Vec2::new(1000., 1000.));
+    let mut hist = History::default();
+
+    let id = beet.alloc_id();
+    let inverse = beet
+        .apply(Edit::Insert(
+            id,
+            Plant::new("A".into(), Pos2::new(10., 10.), 5.),
+        ))
+        .unwrap();
+    hist.record(inverse);
+    assert_eq!(beet.plants.len(), 1);
+
+    assert!(hist.undo(&mut beet));
+    assert!(beet.plants.is_empty());
+
+    assert!(hist.redo(&mut beet));
+    assert!(beet.plants.contains_key(&id)); // same id comes back
 }

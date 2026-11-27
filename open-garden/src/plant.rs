@@ -37,6 +37,10 @@ impl Plant {
         let size = self.size * camera.scale;
         let pos = camera.world_to_screen(self.pos);
 
+        if !painter.clip_rect().expand(size).contains(pos) {
+            return;
+        }
+
         painter.circle_stroke(pos, size, Stroke::new(1f32, color));
         if size < 5f32 {
             painter.circle_filled(pos, size.max(1.5), Color32::from_rgb(52, 125, 62));

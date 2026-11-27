@@ -53,7 +53,6 @@ impl Camera {
         self.scale = new;
     }
 
-    //TODO zoom to center
     pub fn zoom(&mut self, factor: f32) {
         let center = self.origin + self.viewport_size / 2f32;
         self.zoom_at(center, factor);
@@ -104,5 +103,23 @@ impl Camera {
                 self.zoom_at(cursor, factor);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn zoom_keeps_cursor_fixed() {
+        let mut cam = Camera {
+            scale: 2.0,
+            position: Pos2::new(30., -10.),
+            origin: Pos2::new(5., 7.),
+            ..Camera::default()
+        };
+        let cursor = Pos2::new(200., 150.);
+        let before = cam.screen_to_world(cursor);
+        cam.zoom_at(cursor, 1.5);
+        assert!((cam.screen_to_world(cursor) - before).length() < 1e-3);
     }
 }

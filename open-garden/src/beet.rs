@@ -1,5 +1,5 @@
-use egui::CollapsingHeader;
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2};
+use egui::{CollapsingHeader, vec2};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -27,41 +27,35 @@ impl Beet {
             next_id: PlantId::ZERO,
         }
     }
-    pub fn generate_demo_plants(&mut self) {
-        for x in 0..5 {
-            for y in 0..8 {
-                #[allow(clippy::cast_precision_loss)]
-                self.add_plant(Plant::new(
-                    "Lettuce".to_string(),
-                    Pos2::new(
-                        (50 * x + 25) as f32 + self.origin.x,
-                        (100 * y + 50) as f32 + self.origin.y,
-                    ),
-                    15f32,
-                ));
-            }
-        }
 
-        for x in 0..4 {
-            for y in 0..10 {
-                #[allow(clippy::cast_precision_loss)]
-                self.add_plant(Plant::new(
-                    "Romaine".to_string(),
-                    Pos2::new(
-                        (100 * x + 800) as f32 + self.origin.x,
-                        (50 * y + 50) as f32 + self.origin.y,
-                    ),
-                    20f32,
-                ));
+    fn add_grid(
+        &mut self,
+        name: &str,
+        cols: u8,
+        rows: u8,
+        spacing: Vec2,
+        offset: Vec2,
+        radius: f32,
+    ) {
+        for c in 0..cols {
+            for r in 0..rows {
+                let pos =
+                    self.origin + offset + vec2(f32::from(c) * spacing.x, f32::from(r) * spacing.y);
+                self.add_plant(Plant::new(name.to_owned(), pos, radius));
             }
         }
     }
 
-    /// Inserts a new plant into the beet, assigning it the next available `PlantId`
-    /// and incrementing the ID counter.
-    pub fn add_plant(&mut self, plant: Plant) {
-        self.plants.insert(self.next_id, plant);
-        self.next_id.increment();
+    pub fn generate_demo_plants(&mut self) {
+        self.add_grid("Lettuce", 5, 8, vec2(50., 100.), vec2(25., 50.), 15.);
+        self.add_grid("Romaine", 4, 10, vec2(100., 50.), vec2(800., 50.), 20.);
+    }
+
+    pub fn add_plant(&mut self, plant: Plant) -> PlantId {
+        let id = self.next_id;
+        self.plants.insert(id, plant);
+        self.next_id = id.next().expect("PlantId space exhausted");
+        id
     }
 
     fn draw_soil(&self, painter: &egui::Painter, camera: &Camera) {
@@ -78,7 +72,6 @@ impl Beet {
     }
 
     fn draw_size_hint(&self, painter: &egui::Painter, camera: &Camera) {
-        // Draw size info
         painter.text(
             camera.world_to_screen(self.origin),
             Align2::LEFT_BOTTOM,
@@ -128,7 +121,7 @@ impl Beet {
                 if plant.touches(pos) {
                     write!(
                         info_text,
-                        "\n{} ({})\nx={:0}mm, y={:0}mm r={:0}",
+                        "\n{} ({})\nx={:.0}mm, y={:.0}mm r={:.0}",
                         plant.name(),
                         id.value(),
                         plant.pos().x,
@@ -164,15 +157,6 @@ impl Beet {
                 );
             }
         }
-
-        // Viewport Border
-        painter.rect(
-            response.rect,
-            2f32,
-            Color32::TRANSPARENT,
-            Stroke::new(1f32, Color32::BLACK),
-            egui::StrokeKind::Inside,
-        );
     }
 
     pub fn tree_ui(

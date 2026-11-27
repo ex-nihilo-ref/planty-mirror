@@ -15,10 +15,10 @@ const COORDINATE_LINE: Stroke = Stroke {
 #[serde(default)]
 pub struct OpenGarden {
     camera: Camera,
-    #[serde(skip)]
     beet: Beet,
     #[serde(skip)]
     cursor: Option<Pos2>,
+    #[serde(skip)]
     selected: Vec<PlantId>,
     #[serde(skip)]
     path: Vec<(Pos2, Pos2)>,
@@ -48,7 +48,7 @@ impl OpenGarden {
         }
     }
 
-    pub fn generate_path(&mut self) {
+    fn generate_path(&mut self) {
         self.path.clear();
 
         let mut last_pos = self.beet.origin;
@@ -118,7 +118,7 @@ impl OpenGarden {
         });
     }
 
-    pub fn handle_input(&mut self, response: &egui::Response) {
+    fn handle_input(&mut self, response: &egui::Response) {
         if let Some(pos_real) = response.hover_pos() {
             let pos = self.camera.screen_to_world(pos_real);
             if response.clicked() {
@@ -146,7 +146,7 @@ impl OpenGarden {
         }
     }
 
-    fn draw_origine(&self, painter: &egui::Painter, response: &egui::Response) {
+    fn draw_origin(&self, painter: &egui::Painter, response: &egui::Response) {
         painter.hline(
             response.rect.x_range(),
             self.camera.world_to_screen(Pos2::ZERO).y,
@@ -192,6 +192,19 @@ impl eframe::App for OpenGarden {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let clip_text = ui.input(|r| {
+            r.events.iter().find_map(|e| match e {
+                Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+
+        if let Some(text) = clip_text
+            && let Ok(beet) = serde_json::from_str(&text)
+        {
+            self.beet = beet;
+        }
+
         Panel::top("top_panel").show(ui, |ui| {
             self.header(ui);
         });
@@ -218,7 +231,7 @@ impl eframe::App for OpenGarden {
                 ui.allocate_painter(ui.available_size_before_wrap(), Sense::click_and_drag());
 
             self.camera.update(ui, &response);
-            self.draw_origine(&painter, &response);
+            self.draw_origin(&painter, &response);
             self.handle_input(&response);
             self.beet.draw(
                 &painter,
@@ -230,23 +243,5 @@ impl eframe::App for OpenGarden {
             self.draw_cursor(&painter);
             self.draw_viewport_border(&painter, &response);
         });
-
-        let clip_text = ui.input(|r| {
-            r.events.iter().find_map(|e| match e {
-                Event::Paste(text) => Some(text.clone()),
-                _ => None,
-            })
-        });
-
-        if let Some(text) = clip_text {
-            match serde_json::from_str(&text) {
-                Ok(beet) => {
-                    self.beet = beet;
-                    // TODO: Check if putting it higher makes repaint unnecessary
-                    ui.ctx().request_repaint();
-                }
-                Err(_e) => {}
-            }
-        }
     }
 }

@@ -1,23 +1,35 @@
-var cacheName = 'planty-open-garden';
-var filesToCache = [
-  './',
-  './index.html',
-  './planty-open-garden.js',
-  './planty-open-garden_bg.wasm',
+const CACHE = 'planty-open-garden';
+const FILES = [
+    './',
+    './index.html',
+    './planty-open-garden.js',
+    './planty-open-garden_bg.wasm',
 ];
 
-self.addEventListener('install', function (e) {
-  e.waitUntil(
-    caches.open(cacheName).then(function (cache) {
-      return cache.addAll(filesToCache);
-    })
-  );
+self.addEventListener('install', function(e) {
+    self.skipWaiting();
+    e.waitUntil(
+        caches.open(CACHE).then(function(cache) {
+            return cache.addAll(FILES);
+        })
+    );
 });
 
-self.addEventListener('fetch', function (e) {
-  e.respondWith(
-    caches.match(e.request).then(function (response) {
-      return response || fetch(e.request);
-    })
-  );
+self.addEventListener('activate', function(e) {
+    e.waitUntil(self.clients.claim())
+});
+
+self.addEventListener('fetch', function(e) {
+    if (e.request.method !== 'GET') return;
+    e.respondWith(
+        fetch(e.request)
+            .then(res => {
+                const copy = res.clone();
+                caches.open(CACHE).then(function(c) {
+                    c.put(e.request, copy)
+                });
+                return res;
+            })
+            .catch(() => caches.match(e.request))
+    );
 });

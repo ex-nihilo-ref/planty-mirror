@@ -1,11 +1,16 @@
 use egui::{Event, Vec2};
 
 use crate::{
-    app::{OpenGarden, PlantClip, clamp_shift},
+    app::{OpenGarden, actions::clamp_shift},
     beet::Beet,
     edit::Edit,
     plant::Plant,
 };
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct PlantClip {
+    planty_plants: Vec<Plant>,
+}
 
 impl OpenGarden {
     pub(crate) fn handle_clipboard(&mut self, ctx: &egui::Context) {

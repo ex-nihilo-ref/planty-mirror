@@ -3,16 +3,15 @@ use planty_protocol::Command;
 
 const MAX_PASSES: usize = 30;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Copy, PartialEq)]
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct RouteOptions {
-    /// Reorder the stops for a cheaper tour (otherwise: selection order)
     pub optimise: bool,
-    /// X-axis travel speed in mm/s
-    pub speed: f32,
-    /// How much more expensive (slower) Y movement is than X movement
-    pub y_cost: f32,
+    /// Axis travel speed in mm/s
+    pub x_speed: f32,
+    pub y_speed: f32,
+    pub z_speed: f32,
     /// Pump run time per plant in ms
     pub water_ms: u32,
 }
@@ -21,8 +20,9 @@ impl Default for RouteOptions {
     fn default() -> Self {
         Self {
             optimise: true,
-            speed: 50.0,
-            y_cost: 2.0,
+            x_speed: 50.0,
+            y_speed: 50.0,
+            z_speed: 50.0,
             water_ms: 2000,
         }
     }
@@ -30,25 +30,18 @@ impl Default for RouteOptions {
 
 impl RouteOptions {
     #[must_use]
-    pub fn metric(&self) -> Metric {
-        Metric {
-            y_cost: self.y_cost,
-        }
+    pub fn legs(self, a: Pos2, b: Pos2) -> (f32, f32) {
+        let d = b - a;
+        (
+            d.x.abs() / self.x_speed.max(1.0),
+            d.y.abs() / self.y_speed.max(1.0),
+        )
     }
-}
 
-/// Cost of driving between two points, in "mm at X speed".
-/// This is the only place that knows how the machine moves.
-#[derive(Clone, Copy, Debug)]
-pub struct Metric {
-    pub y_cost: f32,
-}
-
-impl Metric {
     #[must_use]
     pub fn cost(self, a: Pos2, b: Pos2) -> f32 {
-        let d = b - a;
-        d.x.hypot(d.y * self.y_cost) // straight line, Y axis slower
+        let (x, y) = self.legs(a, b);
+        x + y
     }
 }
 
@@ -58,32 +51,32 @@ pub struct RouteStats {
     /// Real distance driven
     pub travel_mm: f32,
     /// Weighted cost of the generated route
-    pub cost_mm: f32,
+    pub cost_s: f32,
     /// Weighted cost of the same stops in selection order
-    pub baseline_cost_mm: f32,
+    pub baseline_cost_s: f32,
 }
 
 /// Cost of the closed tour `start -> points[order[..]] -> start`.
 #[must_use]
-pub fn tour_cost(metric: Metric, start: Pos2, points: &[Pos2], order: &[usize]) -> f32 {
+pub fn tour_cost(opts: RouteOptions, start: Pos2, points: &[Pos2], order: &[usize]) -> f32 {
     let mut at = start;
     let mut total = 0.0;
     for &i in order {
-        total += metric.cost(at, points[i]);
+        total += opts.cost(at, points[i]);
         at = points[i];
     }
-    total + metric.cost(at, start)
+    total + opts.cost(at, start)
 }
 
 /// Visiting order (indices into `points`) of a cheap tour starting and ending at `start`.
 #[must_use]
-pub fn optimise(metric: Metric, start: Pos2, points: &[Pos2]) -> Vec<usize> {
-    let mut order = nearest_neighbour(metric, start, points);
-    two_opt(metric, start, points, &mut order);
+pub fn optimise(opts: RouteOptions, start: Pos2, points: &[Pos2]) -> Vec<usize> {
+    let mut order = nearest_neighbour(opts, start, points);
+    two_opt(opts, start, points, &mut order);
     order
 }
 
-fn nearest_neighbour(metric: Metric, start: Pos2, points: &[Pos2]) -> Vec<usize> {
+fn nearest_neighbour(opts: RouteOptions, start: Pos2, points: &[Pos2]) -> Vec<usize> {
     let mut left: Vec<usize> = (0..points.len()).collect();
     let mut order = Vec::with_capacity(points.len());
     let mut at = start;
@@ -91,9 +84,8 @@ fn nearest_neighbour(metric: Metric, start: Pos2, points: &[Pos2]) -> Vec<usize>
         .iter()
         .enumerate()
         .min_by(|(_, a), (_, b)| {
-            metric
-                .cost(at, points[**a])
-                .total_cmp(&metric.cost(at, points[**b]))
+            opts.cost(at, points[**a])
+                .total_cmp(&opts.cost(at, points[**b]))
         })
         .map(|(k, _)| k)
     {
@@ -106,7 +98,7 @@ fn nearest_neighbour(metric: Metric, start: Pos2, points: &[Pos2]) -> Vec<usize>
 
 /// Repeatedly reverses sub-sequences while that makes the tour cheaper.
 /// Valid for any symmetric metric.
-fn two_opt(metric: Metric, start: Pos2, points: &[Pos2], order: &mut [usize]) {
+fn two_opt(opts: RouteOptions, start: Pos2, points: &[Pos2], order: &mut [usize]) {
     let n = order.len();
     if n < 3 {
         return;
@@ -122,8 +114,8 @@ fn two_opt(metric: Metric, start: Pos2, points: &[Pos2], order: &mut [usize]) {
                     points[order[j + 1]]
                 };
                 let (a, b) = (points[order[i]], points[order[j]]);
-                let before = metric.cost(prev, a) + metric.cost(b, next);
-                let after = metric.cost(prev, b) + metric.cost(a, next);
+                let before = opts.cost(prev, a) + opts.cost(b, next);
+                let after = opts.cost(prev, b) + opts.cost(a, next);
                 if after + 1e-3 < before {
                     order[i..=j].reverse();
                     improved = true;
@@ -142,6 +134,25 @@ struct Step {
     duration: f32,
     from: Pos2,
     to: Pos2,
+    x_share: f32,
+}
+
+impl Step {
+    fn position(&self, progress: f32) -> Pos2 {
+        let corner = pos2(self.to.x, self.from.y);
+        if progress <= self.x_share {
+            let k = if self.x_share > 0.0 {
+                progress / self.x_share
+            } else {
+                1.0
+            };
+            self.from + (corner - self.from) * k
+        } else {
+            // x_share < 1 here, because progress is at most 1
+            let k = (progress - self.x_share) / (1.0 - self.x_share);
+            corner + (self.to - corner) * k
+        }
+    }
 }
 
 /// When the robot is where while executing a command list.
@@ -155,24 +166,32 @@ pub struct Timeline {
 impl Timeline {
     #[allow(clippy::cast_precision_loss)]
     #[must_use]
-    pub fn build(commands: &[Command], metric: Metric, speed: f32) -> Self {
-        let speed = speed.max(1.0);
+    pub fn build(commands: &[Command], opts: RouteOptions) -> Self {
         let mut steps = Vec::with_capacity(commands.len());
         let (mut at, mut t) = (Pos2::ZERO, 0.0_f32); // the robot starts at home
         for command in commands {
             let (to, duration) = match command {
-                Command::Home => (Pos2::ZERO, metric.cost(at, Pos2::ZERO) / speed),
+                Command::Home => (Pos2::ZERO, opts.cost(at, Pos2::ZERO)),
                 Command::MoveTo(p) => {
                     let to = pos2(p.x as f32, p.y as f32);
-                    (to, metric.cost(at, to) / speed)
+                    (to, opts.cost(at, to))
                 }
                 Command::Water(w) => (at, w.duration_ms as f32 / 1000.0),
             };
+
+            let (x_time, y_time) = opts.legs(at, to);
+            let x_share = if x_time + y_time > 0.0 {
+                x_time / (x_time + y_time)
+            } else {
+                1.0
+            };
+
             steps.push(Step {
                 start: t,
                 duration,
                 from: at,
                 to,
+                x_share,
             });
             t += duration;
             at = to;
@@ -205,7 +224,7 @@ impl Timeline {
         } else {
             1.0
         };
-        Some((index, step.from + (step.to - step.from) * progress))
+        Some((index, step.position(progress)))
     }
 }
 
@@ -215,14 +234,20 @@ mod tests {
 
     use super::*;
 
-    const FLAT: Metric = Metric { y_cost: 1.0 };
+    fn flat() -> RouteOptions {
+        RouteOptions {
+            x_speed: 50.0,
+            y_speed: 50.0,
+            ..RouteOptions::default()
+        }
+    }
 
     #[test]
     fn visits_every_point_once() {
         let pts: Vec<Pos2> = (0..20)
             .map(|i| pos2((i * 37 % 101) as f32, (i * 53 % 97) as f32))
             .collect();
-        let mut order = optimise(FLAT, pos2(0., 0.), &pts);
+        let mut order = optimise(flat(), pos2(0., 0.), &pts);
         order.sort_unstable();
         assert_eq!(order, (0..20).collect::<Vec<_>>());
     }
@@ -237,22 +262,26 @@ mod tests {
         ];
         let start = pos2(0., 0.);
         let given: Vec<usize> = (0..pts.len()).collect();
-        let better = optimise(FLAT, start, &pts);
-        assert!(tour_cost(FLAT, start, &pts, &better) < tour_cost(FLAT, start, &pts, &given));
-        assert!(tour_cost(FLAT, start, &pts, &better) < 401.0); // the perimeter
+        let better = optimise(flat(), start, &pts);
+        assert!(tour_cost(flat(), start, &pts, &better) < tour_cost(flat(), start, &pts, &given));
+        assert!(tour_cost(flat(), start, &pts, &better) < 8.01);
     }
 
     #[test]
     fn handles_tiny_inputs() {
-        assert!(optimise(FLAT, Pos2::ZERO, &[]).is_empty());
-        assert_eq!(optimise(FLAT, Pos2::ZERO, &[pos2(5., 5.)]), vec![0]);
+        assert!(optimise(flat(), Pos2::ZERO, &[]).is_empty());
+        assert_eq!(optimise(flat(), Pos2::ZERO, &[pos2(5., 5.)]), vec![0]);
     }
 
     #[test]
-    fn y_moves_cost_more() {
-        let m = Metric { y_cost: 2.0 };
-        assert!((m.cost(Pos2::ZERO, pos2(0., 10.)) - 20.0).abs() < 1e-4);
-        assert!((m.cost(Pos2::ZERO, pos2(10., 0.)) - 10.0).abs() < 1e-4);
+    fn slower_axis_costs_more() {
+        let o = RouteOptions {
+            x_speed: 10.0,
+            y_speed: 5.0,
+            ..RouteOptions::default()
+        };
+        assert!((o.cost(Pos2::ZERO, pos2(0., 10.)) - 2.0).abs() < 1e-4);
+        assert!((o.cost(Pos2::ZERO, pos2(10., 0.)) - 1.0).abs() < 1e-4);
     }
 
     #[test]
@@ -266,12 +295,27 @@ mod tests {
             }),
             Command::Home,
         ];
-        let timeline = Timeline::build(&commands, FLAT, 50.0);
+        let timeline = Timeline::build(&commands, flat(), 50.0);
         assert!((timeline.total() - 6.0).abs() < 1e-3); // 2 s there, 2 s water, 2 s back
 
         let (index, pos) = timeline.at(1.0).unwrap();
         assert_eq!(index, 1);
         assert!((pos.x - 50.0).abs() < 1e-3);
         assert_eq!(timeline.at(3.0).unwrap().0, 2);
+    }
+
+    #[test]
+    fn timeline_moves_x_then_y() {
+        let commands = [Command::MoveTo(Point { x: 100, y: 100 })];
+        let timeline = Timeline::build(&commands, flat(), 50.0); // 200 mm / 50 = 4 s, 2 s per leg
+
+        let (_, p) = timeline.at(1.0).unwrap(); // halfway along X
+        assert!((p.x - 50.0).abs() < 1e-3 && p.y.abs() < 1e-3);
+
+        let (_, p) = timeline.at(2.0).unwrap(); // at the corner
+        assert!((p.x - 100.0).abs() < 1e-3 && p.y.abs() < 1e-3);
+
+        let (_, p) = timeline.at(3.0).unwrap(); // halfway along Y
+        assert!((p.x - 100.0).abs() < 1e-3 && (p.y - 50.0).abs() < 1e-3);
     }
 }

@@ -1,37 +1,28 @@
+mod actions;
 mod clipboard;
+mod draw;
 mod gesture;
 mod overlay;
 mod panels;
 mod properties;
 mod robot;
 
-use egui::{
-    Align2, Color32, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense,
-    Stroke,
-};
+use egui::{Align2, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense};
 use egui::{Panel, PointerButton, Pos2, Rect, Vec2};
-use planty_protocol::Command;
 use planty_protocol::PlantId;
 
 use crate::activity::{ActivityLog, n_plants};
-use crate::app::gesture::Gesture;
-use crate::app::properties::PropField;
-use crate::app::robot::RobotPanel;
+use crate::app::{gesture::Gesture, properties::PropField, robot::RobotPanel};
 use crate::beet::Beet;
 use crate::camera::Camera;
 use crate::edit::Edit;
-use crate::grid::grid_points;
 use crate::history::History;
 use crate::plant::{Plant, paint_icon};
 use crate::species::{Category, Species};
-use crate::tool::GridOptions;
-use crate::tool::PlantBrush;
-use crate::tool::Tool;
+use crate::tool::{GridOptions, PlantBrush, Tool};
 
 const APP_NAME: &str = "Open Garden";
 const VERSION_PERSON: &str = "Arthur Fallowfield";
-
-pub const MAX_POINTS: usize = 2000;
 
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
@@ -97,32 +88,6 @@ impl OpenGarden {
             eframe::get_value(storage, eframe::APP_KEY).unwrap_or_default()
         } else {
             OpenGarden::default()
-        }
-    }
-
-    fn commit(&mut self, label: impl Into<String>, edit: Edit) {
-        self.open_prop = None;
-        if let Some(inverse) = self.beet.apply(edit) {
-            let label = label.into();
-            self.log.push(label.clone());
-            self.history.record(label, inverse);
-            self.after_edit();
-        }
-    }
-
-    fn undo(&mut self) {
-        self.open_prop = None;
-        if let Some(label) = self.history.undo(&mut self.beet) {
-            self.log.push(format!("Undo: {label}"));
-            self.after_edit();
-        }
-    }
-
-    fn redo(&mut self) {
-        self.open_prop = None;
-        if let Some(label) = self.history.redo(&mut self.beet) {
-            self.log.push(format!("Redo: {label}"));
-            self.after_edit();
         }
     }
 
@@ -233,71 +198,6 @@ impl OpenGarden {
         }
     }
 
-    fn commit_prop(&mut self, field: PropField, label: String, edits: Vec<Edit>) {
-        let merge = self.open_prop == Some(field);
-        if let Some(inverse) = self.beet.apply(Edit::Batch(edits)) {
-            if merge {
-                self.history.invalidate_redo();
-            } else {
-                self.log.push(label.clone());
-                self.history.record(label, inverse);
-            }
-            self.open_prop = Some(field);
-            self.after_edit();
-        }
-    }
-
-    fn after_edit(&mut self) {
-        let plants = &self.beet.plants();
-        self.selected.retain(|id| plants.contains_key(id));
-        self.robot.clear();
-    }
-
-    fn delete_selected(&mut self) {
-        let edits: Vec<Edit> = self.selected.iter().map(|id| Edit::Remove(*id)).collect();
-        if !edits.is_empty() {
-            let n = edits.len();
-            self.commit(format!("Deleted {}", n_plants(n)), Edit::Batch(edits));
-        }
-    }
-
-    /// Where plants would go for `area` (clipped to the bed). `None` = too many.
-    fn grid_positions(&self, area: Rect) -> Option<Vec<Pos2>> {
-        let area = area.intersect(self.beet.bounds());
-        let radius = self.brush.radius;
-        let mut points = grid_points(area, self.grid.spacing, radius, self.grid.stagger)?;
-        if self.grid.skip_occupied {
-            points.retain(|p| {
-                !self
-                    .beet
-                    .plants()
-                    .values()
-                    .any(|o| o.pos().distance(*p) < o.size() + radius)
-            });
-        }
-        Some(points)
-    }
-
-    fn commit_grid(&mut self, area: Rect) {
-        let Some(points) = self.grid_positions(area) else {
-            return;
-        };
-        if points.is_empty() {
-            return;
-        }
-        let (species, radius) = (self.brush.species, self.brush.radius);
-        let mut edits = Vec::with_capacity(points.len());
-        let mut ids = Vec::with_capacity(points.len());
-        for pos in points {
-            let id = self.beet.alloc_id();
-            ids.push(id);
-            edits.push(Edit::Insert(id, Plant::new(species, pos, radius)));
-        }
-        let n = edits.len();
-        self.commit(format!("Grid: {n} {}", species.name()), Edit::Batch(edits));
-        self.selected = ids; // in snake order, so "Generate Path" gives a sensible route
-    }
-
     fn plant_at(&self, pos: Pos2) -> Option<PlantId> {
         self.beet
             .plants()
@@ -321,26 +221,6 @@ impl OpenGarden {
         }
     }
 
-    fn commit_move(&mut self, delta: Vec2) {
-        if delta == Vec2::ZERO {
-            return;
-        }
-        let edits: Vec<Edit> = self
-            .selected
-            .iter()
-            .filter_map(|id| {
-                self.beet
-                    .plants()
-                    .get(id)
-                    .map(|p| Edit::Insert(*id, p.moved_by(delta)))
-            })
-            .collect();
-        if !edits.is_empty() {
-            let n = edits.len();
-            self.commit(format!("Moved {}", n_plants(n)), Edit::Batch(edits));
-        }
-    }
-
     fn select_in_rect(&mut self, rect: Rect, extend: bool) {
         if !extend {
             self.selected.clear();
@@ -350,18 +230,6 @@ impl OpenGarden {
                 self.selected.push(*id);
             }
         }
-    }
-
-    fn place_plant(&mut self, species: Species, radius: f32, pos: Pos2) {
-        if !self.beet.bounds().contains(pos) {
-            return;
-        }
-        let id = self.beet.alloc_id();
-        self.commit(
-            format!("Planted {}", species.name()),
-            Edit::Insert(id, Plant::new(species, pos, radius)),
-        );
-        self.selected = vec![id];
     }
 
     fn plant_input(&mut self, response: &egui::Response) {
@@ -431,46 +299,6 @@ impl OpenGarden {
         }
     }
 
-    fn draw_origin(&self, painter: &egui::Painter, response: &egui::Response) {
-        painter.hline(
-            response.rect.x_range(),
-            self.camera.world_to_screen(Pos2::ZERO).y,
-            COORDINATE_LINE,
-        );
-        painter.vline(
-            self.camera.world_to_screen(Pos2::ZERO).x,
-            response.rect.y_range(),
-            COORDINATE_LINE,
-        );
-    }
-
-    fn draw_cursor(&self, painter: &egui::Painter) {
-        if let Some(pos) = self.cursor {
-            let pos = self.camera.world_to_screen(pos);
-            painter.hline(
-                pos.x - 5f32..=pos.x + 5f32,
-                pos.y,
-                Stroke::new(1f32, Color32::RED),
-            );
-            painter.vline(
-                pos.x,
-                pos.y - 5f32..=pos.y + 5f32,
-                Stroke::new(1f32, Color32::RED),
-            );
-        }
-    }
-
-    #[allow(clippy::unused_self)]
-    fn draw_viewport_border(&self, painter: &egui::Painter, response: &egui::Response) {
-        painter.rect(
-            response.rect,
-            2f32,
-            Color32::TRANSPARENT,
-            Stroke::new(1f32, Color32::BLACK),
-            egui::StrokeKind::Inside,
-        );
-    }
-
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
             return;
@@ -535,121 +363,6 @@ impl OpenGarden {
         }
     }
 
-    /// What would be placed right now: a dragged tile, or the Plant tool's brush.
-    fn pending_plant(&self, ctx: &egui::Context, primary_pans: bool) -> Option<(Species, f32)> {
-        if let Some(species) = DragAndDrop::payload::<Species>(ctx) {
-            return Some((*species, species.radius()));
-        }
-        (self.tool == Tool::Plant && !primary_pans)
-            .then_some((self.brush.species, self.brush.radius))
-    }
-
-    fn draw_brush_preview(
-        &self,
-        painter: &egui::Painter,
-        response: &egui::Response,
-        primary_pans: bool,
-    ) {
-        let ctx = &response.ctx;
-        let Some((species, radius)) = self.pending_plant(ctx, primary_pans) else {
-            return;
-        };
-        let Some(screen) = ctx
-            .pointer_latest_pos()
-            .filter(|p| response.rect.contains(*p))
-        else {
-            return;
-        };
-        let pos = self.camera.screen_to_world(screen);
-
-        Plant::new(species, pos, radius).render(painter, &self.camera, false);
-        if !self.beet.bounds().contains(pos) {
-            painter.circle_stroke(
-                screen,
-                radius * self.camera.scale,
-                Stroke::new(2.0, Color32::RED),
-            );
-        }
-    }
-
-    fn draw_gesture(&self, painter: &egui::Painter) {
-        match self.gesture {
-            Gesture::Box { rect, .. } => {
-                let screen = Rect::from_two_pos(
-                    self.camera.world_to_screen(rect.min),
-                    self.camera.world_to_screen(rect.max),
-                );
-                painter.rect(
-                    screen,
-                    0.0,
-                    Color32::from_rgba_unmultiplied(0, 100, 255, 30),
-                    Stroke::new(1.0, Color32::BLUE),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            Gesture::Move { delta, copy, .. } => {
-                let tint = if copy {
-                    Color32::from_rgb(52, 125, 62)
-                } else {
-                    Color32::BLUE
-                };
-                for plant in self
-                    .selected
-                    .iter()
-                    .filter_map(|id| self.beet.plants().get(id))
-                {
-                    let centre = self.camera.world_to_screen(plant.pos() + delta);
-                    let radius = plant.size() * self.camera.scale;
-                    painter.circle_filled(centre, radius, tint.gamma_multiply(0.25));
-                    painter.circle_stroke(centre, radius, Stroke::new(1.0, tint));
-                }
-            }
-            Gesture::Grid { rect, .. } => self.draw_grid_preview(painter, rect),
-            Gesture::None => {}
-        }
-    }
-
-    fn draw_grid_preview(&self, painter: &egui::Painter, rect: Rect) {
-        let area = rect.intersect(self.beet.bounds());
-        let screen = Rect::from_two_pos(
-            self.camera.world_to_screen(area.min),
-            self.camera.world_to_screen(area.max),
-        );
-        let points = self.grid_positions(rect);
-        let color = if points.is_some() {
-            Color32::from_rgb(52, 125, 62)
-        } else {
-            Color32::RED
-        };
-
-        painter.rect(
-            screen,
-            0.0,
-            color.gamma_multiply(0.12),
-            Stroke::new(1.0, color),
-            egui::StrokeKind::Inside,
-        );
-
-        let label = if let Some(points) = &points {
-            let r = self.brush.radius * self.camera.scale;
-            for p in points {
-                let c = self.camera.world_to_screen(*p);
-                painter.circle_filled(c, r, color.gamma_multiply(0.3));
-                painter.circle_stroke(c, r, Stroke::new(1.0, color));
-            }
-            format!("{} x {}", self.brush.species.name(), points.len())
-        } else {
-            format!("Too many plants (max {MAX_POINTS})")
-        };
-        painter.text(
-            screen.left_top(),
-            Align2::LEFT_BOTTOM,
-            label,
-            FontId::proportional(14.0),
-            color,
-        );
-    }
-
     fn central_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading(APP_NAME);
         self.toolbar(ui);
@@ -695,13 +408,6 @@ impl OpenGarden {
             };
             ui.ctx().set_cursor_icon(icon);
         }
-    }
-
-    fn selected_plants(&self) -> Vec<Plant> {
-        self.selected
-            .iter()
-            .filter_map(|id| self.beet.plants().get(id).cloned())
-            .collect()
     }
 
     fn insert_copies(&mut self, verb: &str, plants: Vec<Plant>) {
@@ -750,15 +456,6 @@ impl OpenGarden {
     fn select_all(&mut self) {
         self.selected = self.beet.plants().keys().copied().collect();
     }
-
-    fn clamp_delta(&self, delta: Vec2) -> Vec2 {
-        let positions = self
-            .selected
-            .iter()
-            .filter_map(|id| self.beet.plants().get(id))
-            .map(Plant::pos);
-        clamp_shift(self.beet.bounds(), positions, delta)
-    }
 }
 
 impl eframe::App for OpenGarden {
@@ -791,58 +488,6 @@ impl eframe::App for OpenGarden {
         egui::CentralPanel::default().show(ui, |ui| {
             self.central_panel(ui);
         });
-    }
-}
-
-const COORDINATE_LINE: Stroke = Stroke {
-    width: 0.5f32,
-    color: Color32::BLACK,
-};
-
-#[derive(Clone, Copy, Debug)]
-struct Playback {
-    playing: bool,
-    /// Simulated seconds since the start of the job
-    time: f32,
-    /// Simulated seconds per real second
-    rate: f32,
-}
-
-impl Default for Playback {
-    fn default() -> Self {
-        Self {
-            playing: false,
-            time: 0.0,
-            rate: 10.0,
-        }
-    }
-}
-
-fn clamp_shift(bed: Rect, positions: impl Iterator<Item = Pos2>, delta: Vec2) -> Vec2 {
-    let (mut lo, mut hi) = (Vec2::splat(f32::NEG_INFINITY), Vec2::splat(f32::INFINITY));
-    for pos in positions {
-        lo = lo.max(bed.min - pos);
-        hi = hi.min(bed.max - pos);
-    }
-    delta.max(lo).min(hi)
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-struct PlantClip {
-    planty_plants: Vec<Plant>,
-}
-
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn format_duration(secs: f32) -> String {
-    let total = secs.max(0.0).round() as u32;
-    format!("{} min {:02} s", total / 60, total % 60)
-}
-
-fn describe(command: &Command) -> String {
-    match command {
-        Command::Home => "Home".to_owned(),
-        Command::MoveTo(p) => format!("Move to x={} y={}", p.x, p.y),
-        Command::Water(w) => format!("Water plant {} for {} ms", w.plant, w.duration_ms),
     }
 }
 

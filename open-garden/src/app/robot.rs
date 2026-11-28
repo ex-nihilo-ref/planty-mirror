@@ -1,10 +1,28 @@
 use egui::{Color32, Pos2, ScrollArea, Stroke};
 use planty_protocol::{Command, PlantId, Point, Watering};
 
-use crate::app::{Playback, describe, format_duration};
 use crate::beet::Beet;
 use crate::camera::Camera;
 use crate::route::{RouteOptions, RouteStats, Timeline, optimise, tour_cost};
+
+#[derive(Clone, Copy, Debug)]
+struct Playback {
+    playing: bool,
+    /// Simulated seconds since the start of the job
+    time: f32,
+    /// Simulated seconds per real second
+    rate: f32,
+}
+
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            playing: false,
+            time: 0.0,
+            rate: 10.0,
+        }
+    }
+}
 
 #[derive(Default)]
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -39,7 +57,7 @@ impl RobotPanel {
     pub(crate) fn generate(&mut self, beet: &Beet, selected: &[PlantId]) -> Option<String> {
         self.clear();
         let origin = beet.origin();
-        let metric = self.opts.metric();
+        let opts = self.opts;
 
         let mut stops: Vec<(PlantId, Pos2)> = selected
             .iter()
@@ -51,34 +69,36 @@ impl RobotPanel {
 
         let points: Vec<Pos2> = stops.iter().map(|s| s.1).collect();
         let identity: Vec<usize> = (0..points.len()).collect();
-        let baseline_cost_mm = tour_cost(metric, origin, &points, &identity);
+        let baseline_cost_s = tour_cost(opts, origin, &points, &identity);
 
-        if self.opts.optimise {
-            let order = optimise(metric, origin, &points);
+        if opts.optimise {
+            let order = optimise(opts, origin, &points);
             stops = order.into_iter().map(|i| stops[i]).collect();
         }
 
+        let ordered: Vec<Pos2> = stops.iter().map(|s| s.1).collect();
+        let cost_s = tour_cost(opts, origin, &ordered, &identity);
+
+        // X first, then Y, for every stop and for the way back home.
         let mut last = origin;
-        let (mut travel_mm, mut cost_mm) = (0.0, 0.0);
-        for (_, pos) in &stops {
-            self.path.push((last, *pos));
-            travel_mm += last.distance(*pos);
-            cost_mm += metric.cost(last, *pos);
-            last = *pos;
+        let mut travel_mm = 0.0;
+        for pos in ordered.iter().copied().chain([origin]) {
+            let corner = Pos2::new(pos.x, last.y);
+            self.path.push((last, corner));
+            self.path.push((corner, pos));
+            travel_mm += (pos.x - last.x).abs() + (pos.y - last.y).abs();
+            last = pos;
         }
-        self.path.push((last, origin));
-        travel_mm += last.distance(origin);
-        cost_mm += metric.cost(last, origin);
 
         self.job = self.build_job(beet, &stops);
-        self.timeline = Timeline::build(&self.job, metric, self.opts.speed);
+        self.timeline = Timeline::build(&self.job, opts);
         self.stats = Some(RouteStats {
             stops: stops.len(),
             travel_mm,
-            cost_mm,
-            baseline_cost_mm,
+            cost_s,
+            baseline_cost_s,
         });
-        self.generated_with = Some(self.opts.clone());
+        self.generated_with = Some(opts);
         Some(format!(
             "Route: {} stops, {:.1} m, about {}",
             stops.len(),
@@ -155,21 +175,22 @@ impl RobotPanel {
         egui::CollapsingHeader::new("Route")
             .default_open(true)
             .show(ui, |ui| {
-                ui.checkbox(&mut self.opts.optimise, "Optimise order")
-                    .on_hover_text("Cheapest tour from the bed origin. Off: selection order.");
-                ui.add(
-                    egui::DragValue::new(&mut self.opts.speed)
-                        .prefix("X speed ")
-                        .suffix(" mm/s")
-                        .range(1.0..=1000.0),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut self.opts.y_cost)
-                        .prefix("Y cost x")
-                        .range(0.1..=10.0)
-                        .speed(0.05),
-                )
-                .on_hover_text("How much more expensive (slower) Y movement is than X");
+                ui.checkbox(&mut self.opts.optimise, "Optimise")
+                    .on_hover_text("Try to minimize movement. Off: selection order.");
+                let o = &mut self.opts;
+                for (name, speed) in [
+                    ("X", &mut o.x_speed),
+                    ("Y", &mut o.y_speed),
+                    ("Z", &mut o.z_speed),
+                ] {
+                    ui.add(
+                        egui::DragValue::new(speed)
+                            .prefix(format!("{name} speed "))
+                            .suffix(" mm/s")
+                            .range(1.0..=1000.0),
+                    );
+                }
+
                 ui.add(
                     egui::DragValue::new(&mut self.opts.water_ms)
                         .prefix("Medium water ")
@@ -212,10 +233,12 @@ impl RobotPanel {
                         stats.travel_mm / 1000.0,
                         format_duration(self.timeline.total()),
                     ));
-                    if stats.baseline_cost_mm > 0.0 {
-                        let saved = 100.0 * (1.0 - stats.cost_mm / stats.baseline_cost_mm);
+                    if stats.baseline_cost_s > 0.0 {
+                        let saved = 100.0 * (1.0 - stats.cost_s / stats.baseline_cost_s);
                         if saved.abs() >= 0.5 {
-                            ui.label(format!("{saved:.0} % cheaper than selection order"));
+                            ui.label(format!(
+                                "{saved:.0} % less travel time than selection order"
+                            ));
                         }
                     }
                 }
@@ -266,8 +289,11 @@ impl RobotPanel {
                 .default_open(true)
                 .show(ui, |ui| {
                     let current = self.timeline.at(self.playback.time).map(|(i, _)| i);
-                    let row_height =
-                        ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+                    let row_height = ui.spacing().interact_size.y.max(
+                        ui.text_style_height(&egui::TextStyle::Body)
+                            + 2.0 * ui.spacing().button_padding.y,
+                    );
+                    let step = row_height + ui.spacing().item_spacing.y;
 
                     let mut area = ScrollArea::vertical()
                         .max_height(320.0)
@@ -276,8 +302,7 @@ impl RobotPanel {
                     if self.playback.playing
                         && let Some(i) = current
                     {
-                        area =
-                            area.vertical_scroll_offset((i as f32 * row_height - 100.0).max(0.0));
+                        area = area.vertical_scroll_offset((i as f32 * step - 100.0).max(0.0));
                     }
 
                     let mut seek = None;
@@ -349,5 +374,19 @@ impl RobotPanel {
             }
         }
         out
+    }
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn format_duration(secs: f32) -> String {
+    let total = secs.max(0.0).round() as u32;
+    format!("{} min {:02} s", total / 60, total % 60)
+}
+
+fn describe(command: &Command) -> String {
+    match command {
+        Command::Home => "Home".to_owned(),
+        Command::MoveTo(p) => format!("Move to x={} y={}", p.x, p.y),
+        Command::Water(w) => format!("Water plant {} for {} ms", w.plant, w.duration_ms),
     }
 }

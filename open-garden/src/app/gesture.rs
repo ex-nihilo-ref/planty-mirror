@@ -1,6 +1,7 @@
 use egui::{Pos2, Rect, Vec2};
 
-use crate::{app::OpenGarden, tool::Tool};
+use crate::app::OpenGarden;
+use crate::tool::Tool;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum Gesture {

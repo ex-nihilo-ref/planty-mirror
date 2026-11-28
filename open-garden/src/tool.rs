@@ -44,7 +44,8 @@ impl Tool {
     }
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct PlantBrush {
     pub species: Species,
@@ -68,7 +69,8 @@ impl PlantBrush {
     }
 }
 
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct GridOptions {
     /// Centre-to-centre distance in mm

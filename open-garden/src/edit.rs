@@ -1,6 +1,7 @@
 use planty_protocol::PlantId;
 
-use crate::{beet::Beet, plant::Plant};
+use crate::beet::Beet;
+use crate::plant::Plant;
 
 #[derive(Debug)]
 pub enum Edit {

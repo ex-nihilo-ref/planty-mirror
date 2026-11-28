@@ -3,7 +3,8 @@ use planty_protocol::Command;
 
 const MAX_PASSES: usize = 30;
 
-#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct RouteOptions {
     /// Reorder the stops for a cheaper tour (otherwise: selection order)
@@ -210,8 +211,9 @@ impl Timeline {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use planty_protocol::{PlantId, Point, Watering};
+
+    use super::*;
 
     const FLAT: Metric = Metric { y_cost: 1.0 };
 

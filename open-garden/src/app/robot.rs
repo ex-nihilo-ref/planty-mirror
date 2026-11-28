@@ -1,11 +1,13 @@
-use crate::app::{Playback, describe, format_duration};
-use crate::beet::Beet;
-use crate::camera::Camera;
-use crate::route::{self, RouteOptions, RouteStats, Timeline};
 use egui::{Color32, Pos2, ScrollArea, Stroke};
 use planty_protocol::{Command, PlantId, Point, Watering};
 
-#[derive(Default, serde::Deserialize, serde::Serialize)]
+use crate::app::{Playback, describe, format_duration};
+use crate::beet::Beet;
+use crate::camera::Camera;
+use crate::route::{RouteOptions, RouteStats, Timeline, optimise, tour_cost};
+
+#[derive(Default)]
+#[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct RobotPanel {
     pub opts: RouteOptions,
@@ -49,10 +51,10 @@ impl RobotPanel {
 
         let points: Vec<Pos2> = stops.iter().map(|s| s.1).collect();
         let identity: Vec<usize> = (0..points.len()).collect();
-        let baseline_cost_mm = route::tour_cost(metric, origin, &points, &identity);
+        let baseline_cost_mm = tour_cost(metric, origin, &points, &identity);
 
         if self.opts.optimise {
-            let order = route::optimise(metric, origin, &points);
+            let order = optimise(metric, origin, &points);
             stops = order.into_iter().map(|i| stops[i]).collect();
         }
 

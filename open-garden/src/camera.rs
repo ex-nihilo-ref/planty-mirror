@@ -7,7 +7,8 @@ const ZOOM_SPEED: f32 = 0.004;
 const PAN_SPEED: f32 = 500.0;
 const PAN_SMOOTHING: f32 = 30.0;
 
-#[derive(serde::Deserialize, serde::Serialize, Debug)]
+#[derive(Debug)]
+#[derive(serde::Deserialize, serde::Serialize)]
 pub struct Camera {
     pub scale: f32,
     pub position: Pos2,

@@ -7,22 +7,19 @@
 )]
 #![deny(clippy::large_unopt_stack_frames)]
 
+use embassy_executor::Spawner;
+use embassy_time::{Duration, Timer};
+use esp_backtrace as _;
+use esp_hal::clock::CpuClock;
 use esp_hal::gpio::Level::Low;
 use esp_hal::gpio::{Output, OutputConfig};
 use esp_hal::i2c::master::Config;
+use esp_hal::i2c::master::I2c;
 use esp_hal::sdmmc::{SdHostController, SlotConfig};
-
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use esp_hal::uart::Uart;
-use esp_hal::{clock::CpuClock, i2c::master::I2c};
-
-use embassy_executor::Spawner;
-use embassy_time::{Duration, Timer};
-
 use log::info;
-
-use esp_backtrace as _;
 
 extern crate alloc;
 

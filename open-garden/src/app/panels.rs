@@ -1,12 +1,10 @@
 use egui::{Align, Layout, ScrollArea, Vec2};
 
-use crate::{
-    app::{OpenGarden, VERSION_PERSON},
-    beet::{Beet, TreeAction},
-    edit::Edit,
-    species::{Category, Species},
-    tool::Tool,
-};
+use crate::app::{OpenGarden, VERSION_PERSON};
+use crate::beet::{Beet, TreeAction};
+use crate::edit::Edit;
+use crate::species::{Category, Species};
+use crate::tool::Tool;
 
 impl OpenGarden {
     pub(crate) fn header(&mut self, ui: &mut egui::Ui) {

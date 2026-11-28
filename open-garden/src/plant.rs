@@ -6,7 +6,8 @@ use crate::{
     sprites,
 };
 
-#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, Clone)]
+#[derive(serde::Deserialize, serde::Serialize)]
 pub struct Plant {
     #[serde(default)]
     species: Species,

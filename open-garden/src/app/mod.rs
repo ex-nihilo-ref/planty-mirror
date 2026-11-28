@@ -5,26 +5,25 @@ mod panels;
 mod properties;
 mod robot;
 
-use crate::app::gesture::Gesture;
-use crate::app::properties::PropField;
-use crate::app::robot::RobotPanel;
-use crate::grid::grid_points;
-use crate::plant::{Plant, paint_icon};
-use crate::species::{Category, Species};
 use egui::{
     Align2, Color32, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense,
     Stroke,
 };
 use egui::{Panel, PointerButton, Pos2, Rect, Vec2};
-
 use planty_protocol::Command;
 use planty_protocol::PlantId;
 
 use crate::activity::{ActivityLog, n_plants};
+use crate::app::gesture::Gesture;
+use crate::app::properties::PropField;
+use crate::app::robot::RobotPanel;
 use crate::beet::Beet;
 use crate::camera::Camera;
 use crate::edit::Edit;
+use crate::grid::grid_points;
 use crate::history::History;
+use crate::plant::{Plant, paint_icon};
+use crate::species::{Category, Species};
 use crate::tool::GridOptions;
 use crate::tool::PlantBrush;
 use crate::tool::Tool;
@@ -849,8 +848,9 @@ fn describe(command: &Command) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use egui::vec2;
+
+    use super::*;
 
     #[test]
     fn clamp_shift_keeps_plants_in_bed() {

@@ -85,9 +85,10 @@ mod tests {
     use super::*;
     #[test]
     fn undo_redo_roundtrip() {
+        use egui::{Pos2, Vec2};
+
         use crate::plant::Plant;
         use crate::species::Species;
-        use egui::{Pos2, Vec2};
         let mut beet = Beet::new(Pos2::ZERO, Vec2::new(1000., 1000.));
         let mut hist = History::default();
 
@@ -110,9 +111,10 @@ mod tests {
 
     #[test]
     fn insert_over_existing_is_undoable() {
+        use egui::{Pos2, Vec2};
+
         use crate::plant::Plant;
         use crate::species::Species;
-        use egui::{Pos2, Vec2};
         let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
         let id = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(1., 0.), 5.));
         let inv = beet
@@ -127,9 +129,10 @@ mod tests {
 
     #[test]
     fn move_batch_undoes_to_original_positions() {
+        use egui::{Pos2, Vec2, vec2};
+
         use crate::plant::Plant;
         use crate::species::Species;
-        use egui::{Pos2, Vec2, vec2};
         let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
         let a = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.));
         let b = beet.add_plant(Plant::new(Species::Romaine, Pos2::new(20., 20.), 5.));

@@ -1,7 +1,11 @@
-use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2};
-use egui::{CollapsingHeader, Shape, vec2};
 use std::collections::BTreeMap;
 use std::fmt::Write;
+
+use egui::{
+    Align2, CollapsingHeader, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Shape, Stroke,
+    Vec2, vec2,
+};
+use planty_protocol::PlantId;
 
 use crate::camera::Camera;
 use crate::edit::Edit;
@@ -9,9 +13,8 @@ use crate::grid::grid_points;
 use crate::plant::Plant;
 use crate::species::Species;
 
-use planty_protocol::PlantId;
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug)]
+#[derive(serde::Deserialize, serde::Serialize)]
 pub struct Beet {
     origin: Pos2,
     size: Vec2,

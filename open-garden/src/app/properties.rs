@@ -1,6 +1,10 @@
 use planty_protocol::PlantId;
 
-use crate::{activity::n_plants, app::OpenGarden, edit::Edit, plant::Plant, species::Species};
+use crate::activity::n_plants;
+use crate::app::OpenGarden;
+use crate::edit::Edit;
+use crate::plant::Plant;
+use crate::species::Species;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PropField {

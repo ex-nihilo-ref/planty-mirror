@@ -58,8 +58,9 @@ pub fn grid_points(area: Rect, spacing: Vec2, margin: f32, stagger: bool) -> Opt
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use egui::vec2;
+
+    use super::*;
 
     #[test]
     fn fills_centres_and_snakes() {

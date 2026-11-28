@@ -1,3 +1,5 @@
+use crate::activity::ActivityLog;
+use crate::activity::n_plants;
 use crate::beet::Beet;
 use crate::beet::TreeAction;
 use crate::camera::Camera;
@@ -115,6 +117,10 @@ pub struct OpenGarden {
     generated_with: Option<RouteOptions>,
     #[serde(skip)]
     playback: Playback,
+
+    #[serde(skip)]
+    log: ActivityLog,
+    show_log: bool,
 }
 
 impl Default for OpenGarden {
@@ -140,6 +146,8 @@ impl Default for OpenGarden {
             route_stats: None,
             generated_with: None,
             playback: Playback::default(),
+            log: ActivityLog::default(),
+            show_log: true,
         }
     }
 }
@@ -154,24 +162,43 @@ impl OpenGarden {
         }
     }
 
-    fn commit(&mut self, edit: Edit) {
+    fn commit(&mut self, label: impl Into<String>, edit: Edit) {
         self.open_prop = None;
         if let Some(inverse) = self.beet.apply(edit) {
-            self.history.record(inverse);
+            let label = label.into();
+            self.log.push(label.clone());
+            self.history.record(label, inverse);
             self.after_edit();
         }
     }
 
     fn undo(&mut self) {
         self.open_prop = None;
-        if self.history.undo(&mut self.beet) {
+        if let Some(label) = self.history.undo(&mut self.beet) {
+            self.log.push(format!("Undo: {label}"));
             self.after_edit();
         }
     }
 
     fn redo(&mut self) {
         self.open_prop = None;
-        if self.history.redo(&mut self.beet) {
+        if let Some(label) = self.history.redo(&mut self.beet) {
+            self.log.push(format!("Redo: {label}"));
+            self.after_edit();
+        }
+    }
+
+    /// Merged property edits: one undo step and one log line per drag.
+    fn commit_prop(&mut self, field: PropField, label: String, edits: Vec<Edit>) {
+        let merge = self.open_prop == Some(field);
+        if let Some(inverse) = self.beet.apply(Edit::Batch(edits)) {
+            if merge {
+                self.history.invalidate_redo();
+            } else {
+                self.log.push(label.clone());
+                self.history.record(label, inverse);
+            }
+            self.open_prop = Some(field);
             self.after_edit();
         }
     }
@@ -195,7 +222,8 @@ impl OpenGarden {
     fn delete_selected(&mut self) {
         let edits: Vec<Edit> = self.selected.iter().map(|id| Edit::Remove(*id)).collect();
         if !edits.is_empty() {
-            self.commit(Edit::Batch(edits));
+            let n = edits.len();
+            self.commit(format!("Deleted {}", n_plants(n)), Edit::Batch(edits));
         }
     }
 
@@ -340,6 +368,12 @@ impl OpenGarden {
             baseline_cost_mm,
         });
         self.generated_with = Some(self.route_opts.clone());
+        self.log.push(format!(
+            "Route: {} stops, {:.1} m, about {}",
+            stops.len(),
+            travel_mm / 1000.0,
+            format_duration(self.timeline.total())
+        ));
     }
 
     fn header(&mut self, ui: &mut egui::Ui) {
@@ -349,14 +383,23 @@ impl OpenGarden {
                 if !is_web && ui.button("Quit").clicked() {
                     ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
+                let undo_text = self
+                    .history
+                    .undo_label()
+                    .map_or_else(|| "Undo".to_owned(), |l| format!("Undo {l}"));
+                let redo_text = self
+                    .history
+                    .redo_label()
+                    .map_or_else(|| "Redo".to_owned(), |l| format!("Redo {l}"));
+
                 if ui
-                    .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
+                    .add_enabled(self.history.can_undo(), egui::Button::new(undo_text))
                     .clicked()
                 {
                     self.undo();
                 }
                 if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                    .add_enabled(self.history.can_redo(), egui::Button::new(redo_text))
                     .clicked()
                 {
                     self.redo();
@@ -494,19 +537,6 @@ impl OpenGarden {
         }
     }
 
-    fn commit_prop(&mut self, field: PropField, edits: Vec<Edit>) {
-        let merge = self.open_prop == Some(field);
-        if let Some(inverse) = self.beet.apply(Edit::Batch(edits)) {
-            if merge {
-                self.history.invalidate_redo();
-            } else {
-                self.history.record(inverse);
-            }
-            self.open_prop = Some(field);
-            self.after_edit();
-        }
-    }
-
     /// Where plants would go for `area` (clipped to the bed). `None` = too many.
     fn grid_positions(&self, area: Rect) -> Option<Vec<Pos2>> {
         let area = area.intersect(self.beet.bounds());
@@ -539,7 +569,8 @@ impl OpenGarden {
             ids.push(id);
             edits.push(Edit::Insert(id, Plant::new(species, pos, radius)));
         }
-        self.commit(Edit::Batch(edits));
+        let n = edits.len();
+        self.commit(format!("Grid: {n} {}", species.name()), Edit::Batch(edits));
         self.selected = ids; // in snake order, so "Generate Path" gives a sensible route
     }
 
@@ -640,9 +671,7 @@ impl OpenGarden {
         }
     }
 
-    fn properties_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Properties");
-
+    fn properties_ui(&mut self, ui: &mut egui::Ui) {
         // Snapshot, so no borrow of `self` is held while we commit edits below.
         let selected: Vec<(PlantId, Plant)> = self
             .selected
@@ -678,7 +707,10 @@ impl OpenGarden {
                 .iter()
                 .map(|(id, p)| Edit::Insert(*id, p.with_species(species)))
                 .collect();
-            self.commit(Edit::Batch(edits));
+            self.commit(
+                format!("Changed {} to {}", n_plants(selected.len()), species.name()),
+                Edit::Batch(edits),
+            );
         }
 
         // Radius: live preview, merged into one undo step per drag.
@@ -701,7 +733,11 @@ impl OpenGarden {
                 .iter()
                 .map(|(id, p)| Edit::Insert(*id, p.with_size(radius)))
                 .collect();
-            self.commit_prop(PropField::Radius, edits);
+            self.commit_prop(
+                PropField::Radius,
+                format!("Resized {}", n_plants(selected.len())),
+                edits,
+            );
         }
         if response.drag_stopped() || response.lost_focus() {
             self.open_prop = None;
@@ -729,7 +765,11 @@ impl OpenGarden {
                 } else {
                     PropField::Y
                 };
-                self.commit_prop(field, vec![Edit::Insert(*id, plant.with_pos(pos))]);
+                self.commit_prop(
+                    field,
+                    format!("Moved {} #{id}", plant.name()),
+                    vec![Edit::Insert(*id, plant.with_pos(pos))],
+                );
             }
             if rx.drag_stopped() || rx.lost_focus() || ry.drag_stopped() || ry.lost_focus() {
                 self.open_prop = None;
@@ -757,7 +797,8 @@ impl OpenGarden {
             })
             .collect();
         if !edits.is_empty() {
-            self.commit(Edit::Batch(edits));
+            let n = edits.len();
+            self.commit(format!("Moved {}", n_plants(n)), Edit::Batch(edits));
         }
     }
 
@@ -777,7 +818,10 @@ impl OpenGarden {
             return;
         }
         let id = self.beet.alloc_id();
-        self.commit(Edit::Insert(id, Plant::new(species, pos, radius)));
+        self.commit(
+            format!("Planted {}", species.name()),
+            Edit::Insert(id, Plant::new(species, pos, radius)),
+        );
         self.selected = vec![id];
     }
 
@@ -932,27 +976,46 @@ impl OpenGarden {
             self.undo();
         }
     }
+    fn garden_panel(&mut self, ui: &mut egui::Ui) {
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::CollapsingHeader::new("Properties")
+                    .default_open(true)
+                    .show(ui, |ui| self.properties_ui(ui));
+                ui.separator();
 
-    fn left_panel(&mut self, ui: &mut egui::Ui) {
-        ScrollArea::vertical().show(ui, |ui| {
-            self.route_ui(ui);
-            match self.beet.tree_ui(ui, &self.selected) {
-                Some(TreeAction::Select(id)) => {
-                    if ui.input(|i| i.modifiers.shift) {
-                        if let Some(i) = self.selected.iter().position(|s| *s == id) {
-                            self.selected.remove(i);
+                match self.beet.tree_ui(ui, &self.selected) {
+                    Some(TreeAction::Select(id)) => {
+                        if ui.input(|i| i.modifiers.shift) {
+                            if let Some(i) = self.selected.iter().position(|s| *s == id) {
+                                self.selected.remove(i);
+                            } else {
+                                self.selected.push(id);
+                            }
                         } else {
-                            self.selected.push(id);
+                            self.selected = vec![id];
                         }
-                    } else {
-                        self.selected = vec![id];
                     }
+                    Some(TreeAction::Delete(id)) => {
+                        let label = self.beet.plants.get(&id).map_or_else(
+                            || "Deleted plant".to_owned(),
+                            |p| format!("Deleted {} #{id}", p.name()),
+                        );
+                        self.commit(label, Edit::Remove(id));
+                    }
+                    None => {}
                 }
-                Some(TreeAction::Delete(id)) => self.commit(Edit::Remove(id)),
-                None => {}
-            }
-            ui.take_available_space();
-        });
+            });
+    }
+
+    fn robot_panel(&mut self, ui: &mut egui::Ui) {
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.heading("Robot");
+                self.route_ui(ui);
+            });
     }
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
@@ -1008,8 +1071,10 @@ impl OpenGarden {
             if ui.button("Restore Demo plants").clicked() {
                 let mut demo = Beet::new(self.beet.origin, self.beet.bounds().size());
                 demo.generate_demo_plants();
-                self.commit(Edit::Replace(Box::new(demo)));
+                self.commit("Restored demo garden", Edit::Replace(Box::new(demo)));
             }
+            ui.separator();
+            ui.toggle_value(&mut self.show_log, "Log");
         });
     }
 
@@ -1052,6 +1117,7 @@ impl OpenGarden {
                         .clicked()
                     {
                         ui.ctx().copy_text(self.job_as_text());
+                        self.log.push(format!("Copied {} commands", self.job.len()));
                     }
                 });
 
@@ -1130,13 +1196,62 @@ impl OpenGarden {
         ui.separator();
     }
 
+    fn draw_log_overlay(&mut self, ctx: &egui::Context, canvas: Rect) {
+        if !self.show_log {
+            return;
+        }
+        let mut clear = false;
+        egui::Area::new(egui::Id::unique("activity_log"))
+            .order(egui::Order::Foreground)
+            .pivot(Align2::LEFT_BOTTOM)
+            .fixed_pos(canvas.left_bottom() + vec2(8.0, -8.0))
+            .show(ctx, |ui| {
+                ui.set_opacity(0.92);
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_width(260.0);
+                    ui.horizontal(|ui| {
+                        ui.strong("Activity");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.small_button("Clear").clicked() {
+                                clear = true;
+                            }
+                        });
+                    });
+                    ui.separator();
+
+                    if self.log.is_empty() {
+                        ui.weak("Nothing yet");
+                        return;
+                    }
+                    let last = self.log.len() - 1;
+                    ScrollArea::vertical()
+                        .max_height(150.0)
+                        .stick_to_bottom(true)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            for (i, entry) in self.log.iter().enumerate() {
+                                let text = egui::RichText::new(format!(
+                                    "{:>3}  {}",
+                                    entry.seq, entry.text
+                                ))
+                                .monospace();
+                                ui.label(if i == last { text } else { text.weak() });
+                            }
+                        });
+                });
+            });
+        if clear {
+            self.log.clear();
+        }
+    }
+
     #[allow(clippy::cast_precision_loss)]
     fn commands_ui(&mut self, ui: &mut egui::Ui) {
         let current = self.timeline.at(self.playback.time).map(|(i, _)| i);
         let row_height = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
 
         let mut area = ScrollArea::vertical()
-            .max_height(220.0)
+            .max_height(320.0)
             .auto_shrink([false, true]);
         if self.playback.playing
             && let Some(i) = current
@@ -1319,6 +1434,7 @@ impl OpenGarden {
         self.draw_gesture(&painter);
         self.draw_cursor(&painter);
         self.draw_viewport_border(&painter, &response);
+        self.draw_log_overlay(ui.ctx(), response.rect);
 
         if response.hovered() {
             let icon = match (primary_pans, response.dragged()) {
@@ -1362,7 +1478,9 @@ impl OpenGarden {
                 self.paste_plants(clip.planty_plants);
             } else {
                 match serde_json::from_str::<Beet>(&text) {
-                    Ok(beet) => self.commit(Edit::Replace(Box::new(beet.validated()))),
+                    Ok(beet) => {
+                        self.commit("Pasted garden", Edit::Replace(Box::new(beet.validated())));
+                    }
                     Err(err) => log::warn!("Clipboard is neither plants nor a garden: {err}"),
                 }
             }
@@ -1395,7 +1513,10 @@ impl OpenGarden {
             plants.iter().map(Plant::pos),
             target - centroid,
         );
-        self.insert_copies(plants.into_iter().map(|p| p.moved_by(delta)).collect());
+        self.insert_copies(
+            "Pasted",
+            plants.into_iter().map(|p| p.moved_by(delta)).collect(),
+        );
     }
 
     fn selected_plants(&self) -> Vec<Plant> {
@@ -1405,11 +1526,11 @@ impl OpenGarden {
             .collect()
     }
 
-    /// Inserts the plants as new ones in a single undo step and selects them.
-    fn insert_copies(&mut self, plants: Vec<Plant>) {
+    fn insert_copies(&mut self, verb: &str, plants: Vec<Plant>) {
         if plants.is_empty() {
             return;
         }
+        let label = format!("{verb} {}", n_plants(plants.len()));
         let mut ids = Vec::with_capacity(plants.len());
         let mut edits = Vec::with_capacity(plants.len());
         for plant in plants {
@@ -1417,7 +1538,7 @@ impl OpenGarden {
             ids.push(id);
             edits.push(Edit::Insert(id, plant));
         }
-        self.commit(Edit::Batch(edits));
+        self.commit(label, Edit::Batch(edits));
         self.selected = ids;
     }
 
@@ -1430,7 +1551,7 @@ impl OpenGarden {
             .into_iter()
             .map(|p| p.moved_by(delta))
             .collect();
-        self.insert_copies(copies);
+        self.insert_copies("Duplicated", copies);
     }
 
     fn duplicate_selected(&mut self) {
@@ -1445,7 +1566,7 @@ impl OpenGarden {
             .into_iter()
             .map(|p| p.moved_by(delta))
             .collect();
-        self.insert_copies(copies);
+        self.insert_copies("Duplicated", copies);
     }
 
     fn select_all(&mut self) {
@@ -1481,12 +1602,12 @@ impl eframe::App for OpenGarden {
             self.palette(ui);
         });
 
-        Panel::left("left_panel").show(ui, |ui| {
-            self.left_panel(ui);
+        Panel::left("garden_panel").show(ui, |ui| {
+            self.garden_panel(ui);
         });
 
-        Panel::right("properties").show(ui, |ui| {
-            self.properties_panel(ui);
+        Panel::right("robot_panel").show(ui, |ui| {
+            self.robot_panel(ui);
         });
 
         egui::CentralPanel::default().show(ui, |ui| {

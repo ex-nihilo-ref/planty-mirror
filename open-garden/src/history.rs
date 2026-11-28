@@ -1,22 +1,37 @@
+use std::collections::VecDeque;
+
 use crate::beet::Beet;
 use crate::edit::Edit;
 
 const MAX_HISTORY: usize = 200;
 
+struct Entry {
+    label: String,
+    edit: Edit,
+}
+
 #[derive(Default)]
 pub struct History {
-    undo: Vec<Edit>,
-    redo: Vec<Edit>,
+    undo: VecDeque<Entry>,
+    redo: VecDeque<Entry>,
 }
 
 impl History {
-    pub fn record(&mut self, inverse: Edit) {
-        // invalidate redo branch
+    /// `inverse` reverts whatever `label` describes.
+    pub fn record(&mut self, label: impl Into<String>, inverse: Edit) {
         self.redo.clear();
-        self.undo.push(inverse);
+        self.undo.push_back(Entry {
+            label: label.into(),
+            edit: inverse,
+        });
         if self.undo.len() > MAX_HISTORY {
-            self.undo.remove(0);
+            self.undo.pop_front();
         }
+    }
+
+    /// Drops the redo branch without recording anything (merged property edits).
+    pub fn invalidate_redo(&mut self) {
+        self.redo.clear();
     }
 
     pub fn can_undo(&self) -> bool {
@@ -27,31 +42,41 @@ impl History {
         !self.redo.is_empty()
     }
 
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.back().map(|e| e.label.as_str())
+    }
+
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.back().map(|e| e.label.as_str())
+    }
+
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
     }
 
-    pub fn undo(&mut self, beet: &mut Beet) -> bool {
+    /// Returns the label of what was undone.
+    pub fn undo(&mut self, beet: &mut Beet) -> Option<String> {
         Self::step(&mut self.undo, &mut self.redo, beet)
     }
 
-    pub fn redo(&mut self, beet: &mut Beet) -> bool {
+    /// Returns the label of what was redone.
+    pub fn redo(&mut self, beet: &mut Beet) -> Option<String> {
         Self::step(&mut self.redo, &mut self.undo, beet)
     }
 
-    pub fn invalidate_redo(&mut self) {
-        self.redo.clear();
-    }
-
-    fn step(from: &mut Vec<Edit>, to: &mut Vec<Edit>, beet: &mut Beet) -> bool {
-        let Some(edit) = from.pop() else { return false };
-        if let Some(inverse) = beet.apply(edit) {
-            to.push(inverse);
-            true
-        } else {
-            false
-        }
+    fn step(
+        from: &mut VecDeque<Entry>,
+        to: &mut VecDeque<Entry>,
+        beet: &mut Beet,
+    ) -> Option<String> {
+        let entry = from.pop_back()?;
+        let inverse = beet.apply(entry.edit)?;
+        to.push_back(Entry {
+            label: entry.label.clone(),
+            edit: inverse,
+        });
+        Some(entry.label)
     }
 }
 
@@ -70,13 +95,13 @@ fn undo_redo_roundtrip() {
             Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.),
         ))
         .unwrap();
-    hist.record(inverse);
+    hist.record("Test edit", inverse);
     assert_eq!(beet.plants.len(), 1);
 
-    assert!(hist.undo(&mut beet));
+    assert!(hist.undo(&mut beet).is_some());
     assert!(beet.plants.is_empty());
 
-    assert!(hist.redo(&mut beet));
+    assert!(hist.redo(&mut beet).is_some());
     assert!(beet.plants.contains_key(&id)); // same id comes back
 }
 
@@ -111,13 +136,13 @@ fn move_batch_undoes_to_original_positions() {
         Edit::Insert(a, beet.plants[&a].moved_by(vec2(5., 0.))),
         Edit::Insert(b, beet.plants[&b].moved_by(vec2(5., 0.))),
     ]);
-    hist.record(beet.apply(edit).unwrap());
+    hist.record("Test edit", beet.apply(edit).unwrap());
     assert!((beet.plants[&a].pos().x - 15.).abs() < 1e-3);
 
-    assert!(hist.undo(&mut beet));
+    assert!(hist.undo(&mut beet).is_some());
     assert!((beet.plants[&a].pos().x - 10.).abs() < 1e-3);
     assert!((beet.plants[&b].pos().x - 20.).abs() < 1e-3);
 
-    assert!(hist.redo(&mut beet));
+    assert!(hist.redo(&mut beet).is_some());
     assert!((beet.plants[&b].pos().x - 25.).abs() < 1e-3);
 }

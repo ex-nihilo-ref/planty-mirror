@@ -58,7 +58,7 @@ impl Camera {
         self.zoom_at(center, factor);
     }
 
-    pub fn update(&mut self, ui: &egui::Ui, response: &egui::Response) {
+    pub fn update(&mut self, ui: &egui::Ui, response: &egui::Response, primary_pans: bool) {
         self.origin = response.rect.min;
         self.viewport_size = response.rect.size();
 
@@ -93,7 +93,9 @@ impl Camera {
             ui.ctx().request_repaint();
         }
 
-        if response.dragged() {
+        let pan_drag = response.dragged_by(egui::PointerButton::Middle)
+            || (primary_pans && response.dragged_by(egui::PointerButton::Primary));
+        if pan_drag {
             self.position += response.drag_delta() / self.scale;
         }
 

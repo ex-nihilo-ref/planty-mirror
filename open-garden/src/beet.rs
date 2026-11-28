@@ -1,5 +1,5 @@
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2};
-use egui::{CollapsingHeader, vec2};
+use egui::{CollapsingHeader, Shape, vec2};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -29,6 +29,16 @@ impl Beet {
         }
     }
 
+    #[must_use]
+    pub fn validated(mut self) -> Self {
+        if let Some((&max, _)) = self.plants.last_key_value()
+            && self.next_id <= max
+        {
+            self.next_id = max.next().expect("PlantId space exhausted");
+        }
+        self
+    }
+
     fn add_grid(
         &mut self,
         name: &str,
@@ -52,14 +62,18 @@ impl Beet {
         self.add_grid("Romaine", 4, 10, vec2(100., 50.), vec2(800., 50.), 20.);
     }
 
+    #[must_use]
     pub fn apply(&mut self, edit: Edit) -> Option<Edit> {
         match edit {
             Edit::Insert(id, plant) => {
-                self.plants.insert(id, plant);
+                let pre = self.plants.insert(id, plant);
                 if self.next_id <= id {
                     self.next_id = id.next().expect("PlantId space exhausted");
                 }
-                Some(Edit::Remove(id))
+                Some(match pre {
+                    Some(old) => Edit::Insert(id, old),
+                    None => Edit::Remove(id),
+                })
             }
             Edit::Remove(id) => self.plants.remove(&id).map(|p| Edit::Insert(id, p)),
             Edit::Batch(edits) => {
@@ -70,6 +84,10 @@ impl Beet {
             }
             Edit::Replace(new) => Some(Edit::Replace(Box::new(std::mem::replace(self, *new)))),
         }
+    }
+
+    pub fn bounds(&self) -> Rect {
+        Rect::from_min_size(self.origin, self.size)
     }
 
     pub fn add_plant(&mut self, plant: Plant) -> PlantId {
@@ -114,70 +132,105 @@ impl Beet {
         response: &egui::Response,
         camera: &Camera,
         selected: &[PlantId],
-        path: &Vec<(Pos2, Pos2)>,
+        path: &[(Pos2, Pos2)],
     ) {
         self.draw_soil(painter, camera);
+        self.draw_plants(painter, camera, selected);
+        self.draw_path(painter, camera, path);
+        self.draw_size_hint(painter, camera);
+        self.draw_hover_info(painter, response, camera);
+    }
 
-        // Draw plants
+    fn draw_plants(&self, painter: &egui::Painter, camera: &Camera, selected: &[PlantId]) {
         for (id, plant) in &self.plants {
             plant.render(painter, camera, selected.contains(id));
         }
+    }
 
+    fn draw_path(&self, painter: &egui::Painter, camera: &Camera, path: &[(Pos2, Pos2)]) {
         for pair in path {
-            painter.arrow(
+            Self::arrow(
+                painter,
                 camera.world_to_screen(pair.0),
-                camera.world_to_screen(pair.1) - camera.world_to_screen(pair.0),
+                camera.world_to_screen(pair.1),
                 Stroke::new(1f32, Color32::BLACK),
             );
         }
+    }
+    fn arrow(painter: &egui::Painter, from: Pos2, to: Pos2, stroke: Stroke) {
+        let v = to - from;
+        if v.length() < 1.0 {
+            return;
+        }
+        let dir = v.normalized();
+        let n = vec2(-dir.y, dir.x) * 4.0;
+        painter.line_segment([from, to], stroke);
+        painter.add(Shape::convex_polygon(
+            vec![to, to - dir * 8.0 + n, to - dir * 8.0 - n],
+            stroke.color,
+            Stroke::NONE,
+        ));
+    }
 
-        self.draw_size_hint(painter, camera);
+    fn draw_hover_info(&self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
+        let Some(pos_real) = response.hover_pos() else {
+            return;
+        };
+        let pos = camera.screen_to_world(pos_real);
 
-        if let Some(pos_real) = response.hover_pos() {
-            let pos = camera.screen_to_world(pos_real);
+        let info_text = self.build_hover_text(pos);
+        self.draw_hover_text(painter, pos_real, &info_text);
+        self.draw_hover_axes(painter, camera, pos, pos_real);
+    }
 
-            let mut info_text = format!("x={:.0}mm y={:.0}mm", pos.x, pos.y);
+    fn build_hover_text(&self, pos: Pos2) -> String {
+        let mut info_text = format!("x={:.0}mm y={:.0}mm", pos.x, pos.y);
 
-            for (id, plant) in &self.plants {
-                if plant.touches(pos) {
-                    write!(
-                        info_text,
-                        "\n{} ({})\nx={:.0}mm, y={:.0}mm r={:.0}",
-                        plant.name(),
-                        id.value(),
-                        plant.pos().x,
-                        plant.pos().y,
-                        plant.size()
-                    )
-                    .unwrap();
-                }
-            }
-            // Draw hover text
-            painter.text(
-                pos_real,
-                Align2::LEFT_TOP,
-                info_text,
-                FontId::new(16f32, Monospace),
-                Color32::BLUE,
-            );
-
-            // Draw axis
-            if Rect::from_min_size(self.origin, self.size).contains(pos) {
-                painter.hline(
-                    camera.world_to_screen(self.origin).x
-                        ..=camera.world_to_screen(self.origin + self.size).x,
-                    pos_real.y,
-                    Stroke::new(0.5f32, Color32::GREEN),
-                );
-
-                painter.vline(
-                    pos_real.x,
-                    camera.world_to_screen(self.origin).y
-                        ..=camera.world_to_screen(self.origin + self.size).y,
-                    Stroke::new(0.5f32, Color32::RED),
+        for (id, plant) in &self.plants {
+            if plant.touches(pos) {
+                let _ = write!(
+                    info_text,
+                    "\n{} ({})\nx={:.0}mm, y={:.0}mm r={:.0}",
+                    plant.name(),
+                    id.value(),
+                    plant.pos().x,
+                    plant.pos().y,
+                    plant.size()
                 );
             }
         }
+        info_text
+    }
+
+    fn draw_hover_text(&self, painter: &egui::Painter, pos_real: Pos2, text: &str) {
+        painter.text(
+            pos_real,
+            Align2::LEFT_TOP,
+            text,
+            FontId::new(16f32, Monospace),
+            Color32::BLUE,
+        );
+    }
+
+    fn draw_hover_axes(&self, painter: &egui::Painter, camera: &Camera, pos: Pos2, pos_real: Pos2) {
+        if !Rect::from_min_size(self.origin, self.size).contains(pos) {
+            return;
+        }
+
+        let origin_screen = camera.world_to_screen(self.origin);
+        let end_screen = camera.world_to_screen(self.origin + self.size);
+
+        painter.hline(
+            origin_screen.x..=end_screen.x,
+            pos_real.y,
+            Stroke::new(0.5f32, Color32::GREEN),
+        );
+
+        painter.vline(
+            pos_real.x,
+            origin_screen.y..=end_screen.y,
+            Stroke::new(0.5f32, Color32::RED),
+        );
     }
 
     pub fn alloc_id(&mut self) -> PlantId {
@@ -186,31 +239,40 @@ impl Beet {
         id
     }
 
-    pub fn tree_ui(&mut self, ui: &mut egui::Ui, selected: &mut [PlantId]) -> Option<PlantId> {
+    pub fn tree_ui(&self, ui: &mut egui::Ui, selected: &[PlantId]) -> Option<PlantId> {
         let mut to_delete: Option<PlantId> = None;
         CollapsingHeader::new("Beet")
             .default_open(true)
             .show(ui, |ui| {
                 for (id, plant) in &self.plants {
-                    CollapsingHeader::new(format!("{} ({})", plant.name(), id.value()))
-                        .id_salt(id)
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            let color = if selected.contains(id) {
-                                Color32::BLUE
-                            } else {
-                                ui.visuals().text_color()
-                            };
-                            ui.colored_label(
-                                color,
-                                format!("Pos: {},{}", plant.pos().x, plant.pos().y),
-                            );
-                            if ui.button("Delete").clicked() {
-                                to_delete = Some(*id);
-                            }
-                        });
+                    self.plant_tree_ui(ui, id, plant, selected, &mut to_delete);
                 }
             });
         to_delete
+    }
+
+    fn plant_tree_ui(
+        &self,
+        ui: &mut egui::Ui,
+        id: &PlantId,
+        plant: &Plant,
+        selected: &[PlantId],
+        to_delete: &mut Option<PlantId>,
+    ) {
+        let is_selected = selected.contains(id);
+        CollapsingHeader::new(format!("{} ({})", plant.name(), id.value()))
+            .id_salt(id)
+            .default_open(false)
+            .show(ui, |ui| {
+                let color = if is_selected {
+                    Color32::BLUE
+                } else {
+                    ui.visuals().text_color()
+                };
+                ui.colored_label(color, format!("Pos: {},{}", plant.pos().x, plant.pos().y));
+                if ui.button("Delete").clicked() {
+                    *to_delete = Some(*id);
+                }
+            });
     }
 }

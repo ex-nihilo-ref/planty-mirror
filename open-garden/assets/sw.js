@@ -24,12 +24,14 @@ self.addEventListener('fetch', function(e) {
     e.respondWith(
         fetch(e.request)
             .then(res => {
-                const copy = res.clone();
-                caches.open(CACHE).then(function(c) {
-                    c.put(e.request, copy)
-                });
+                if (res.status === 200) {
+                    const copy = res.clone();
+                    caches.open(CACHE).then(function(c) {
+                        c.put(e.request, copy)
+                    });
+                }
                 return res;
             })
-            .catch(() => caches.match(e.request))
+            .catch(() => caches.match(e.request).then(r => r ?? Response.error()))
     );
 });

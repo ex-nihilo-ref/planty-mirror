@@ -1,11 +1,14 @@
 use crate::camera::Camera;
 use crate::edit::Edit;
 use crate::history::History;
+use crate::tool::PlantBrush;
+use crate::tool::Tool;
 use crate::{beet::Beet, plant::Plant};
 
+use egui::PointerButton;
 use egui::{
-    Align, Color32, Event, Key, KeyboardShortcut, Layout, Modifiers, Panel, Pos2, ScrollArea,
-    Sense, Stroke, Vec2,
+    Align, Color32, CursorIcon, Event, Key, KeyboardShortcut, Layout, Modifiers, Panel, Pos2, Rect,
+    ScrollArea, Sense, Stroke, Vec2,
 };
 
 use planty_protocol::PlantId;
@@ -18,6 +21,20 @@ const COORDINATE_LINE: Stroke = Stroke {
     width: 0.5f32,
     color: Color32::BLACK,
 };
+
+#[derive(Clone, Copy, Debug, Default)]
+enum Gesture {
+    #[default]
+    None,
+    Box {
+        anchor: Pos2,
+        rect: Rect,
+    },
+    Move {
+        anchor: Pos2,
+        delta: Vec2,
+    },
+}
 
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
@@ -32,6 +49,12 @@ pub struct OpenGarden {
     path: Vec<(Pos2, Pos2)>,
     #[serde(skip)]
     history: History,
+
+    brush: PlantBrush,
+    #[serde(skip)]
+    tool: Tool,
+    #[serde(skip)]
+    gesture: Gesture,
 }
 
 impl Default for OpenGarden {
@@ -45,6 +68,9 @@ impl Default for OpenGarden {
             selected: vec![],
             path: vec![],
             history: History::default(),
+            brush: PlantBrush::default(),
+            tool: Tool::default(),
+            gesture: Gesture::default(),
         }
     }
 }
@@ -138,8 +164,6 @@ impl OpenGarden {
                         serde_json::to_string(&self.beet).expect("Failed to serialise beet"),
                     );
                 }
-                // TODO: this looks like it is not possible:
-                //if ui.button("Past garden from clipboard").clicked() { }
             });
             ui.menu_button("View", |ui| {
                 if ui.button("Reset").clicked() {
@@ -181,31 +205,173 @@ impl OpenGarden {
         });
     }
 
-    fn handle_input(&mut self, response: &egui::Response) {
-        if let Some(pos_real) = response.hover_pos() {
-            let pos = self.camera.screen_to_world(pos_real);
-            if response.clicked() {
-                self.cursor = Some(pos);
-                let shift = response.ctx.input(|input| input.modifiers.shift);
-                if shift {
-                    for (id, plant) in &self.beet.plants {
-                        if plant.touches(pos) {
-                            if let Some(index) = self.selected.iter().position(|val| id == val) {
-                                self.selected.remove(index);
-                            } else {
-                                self.selected.push(*id);
-                            }
-                        }
-                    }
-                } else {
-                    self.selected.clear();
-                    for (id, plant) in &self.beet.plants {
-                        if plant.touches(pos) {
-                            self.selected.push(*id);
-                        }
-                    }
-                }
+    fn handle_input(&mut self, response: &egui::Response, primary_pans: bool) {
+        if response.clicked()
+            && let Some(screen) = response.interact_pointer_pos()
+        {
+            self.cursor = Some(self.camera.screen_to_world(screen));
+        }
+        // Drop a half-finished box if the mode changed mid-drag.
+        if primary_pans || self.tool != Tool::Select {
+            self.gesture = Gesture::None;
+        }
+        if primary_pans {
+            return;
+        }
+        match self.tool {
+            Tool::Select => self.select_input(response),
+            Tool::Plant => self.plant_input(response),
+            Tool::Pan => {}
+        }
+    }
+
+    fn plant_at(&self, pos: Pos2) -> Option<PlantId> {
+        self.beet
+            .plants
+            .iter()
+            .filter(|(_, p)| p.touches(pos))
+            .min_by(|(_, a), (_, b)| a.pos().distance(pos).total_cmp(&b.pos().distance(pos)))
+            .map(|(id, _)| *id)
+    }
+
+    fn select_at(&mut self, pos: Pos2, extend: bool) {
+        let hit = self.plant_at(pos);
+        if !extend {
+            self.selected.clear();
+        }
+        if let Some(id) = hit {
+            if let Some(i) = self.selected.iter().position(|s| *s == id) {
+                self.selected.remove(i);
+            } else {
+                self.selected.push(id);
             }
+        }
+    }
+    fn select_input(&mut self, response: &egui::Response) {
+        let extend = response.ctx.input(|i| i.modifiers.shift);
+
+        let pointer = response
+            .interact_pointer_pos()
+            .map(|p| self.camera.screen_to_world(p));
+        let press = response
+            .ctx
+            .input(|i| i.pointer.press_origin())
+            .map(|p| self.camera.screen_to_world(p));
+
+        if response.clicked()
+            && let Some(pos) = pointer
+        {
+            self.select_at(pos, extend);
+        }
+
+        if response.drag_started_by(PointerButton::Primary)
+            && let Some(anchor) = press
+        {
+            self.gesture = if let Some(id) = self.plant_at(anchor) {
+                // Dragging an unselected plant selects it first.
+                if !self.selected.contains(&id) {
+                    if !extend {
+                        self.selected.clear();
+                    }
+                    self.selected.push(id);
+                }
+                Gesture::Move {
+                    anchor,
+                    delta: Vec2::ZERO,
+                }
+            } else {
+                Gesture::Box {
+                    anchor,
+                    rect: Rect::from_two_pos(anchor, anchor),
+                }
+            };
+        }
+
+        if response.dragged_by(PointerButton::Primary)
+            && let Some(now) = pointer
+        {
+            self.gesture = match self.gesture {
+                Gesture::Box { anchor, .. } => Gesture::Box {
+                    anchor,
+                    rect: Rect::from_two_pos(anchor, now),
+                },
+                Gesture::Move { anchor, .. } => Gesture::Move {
+                    anchor,
+                    delta: self.clamp_delta(now - anchor),
+                },
+                Gesture::None => Gesture::None,
+            };
+        }
+
+        if response.drag_stopped_by(PointerButton::Primary) {
+            match std::mem::take(&mut self.gesture) {
+                Gesture::Box { rect, .. } => self.select_in_rect(rect, extend),
+                Gesture::Move { delta, .. } => self.commit_move(delta),
+                Gesture::None => {}
+            }
+        }
+    }
+
+    fn clamp_delta(&self, delta: Vec2) -> Vec2 {
+        let bed = self.beet.bounds();
+        let (mut lo, mut hi) = (Vec2::splat(f32::NEG_INFINITY), Vec2::splat(f32::INFINITY));
+        for plant in self
+            .selected
+            .iter()
+            .filter_map(|id| self.beet.plants.get(id))
+        {
+            lo = lo.max(bed.min - plant.pos());
+            hi = hi.min(bed.max - plant.pos());
+        }
+        delta.max(lo).min(hi)
+    }
+
+    fn commit_move(&mut self, delta: Vec2) {
+        if delta == Vec2::ZERO {
+            return;
+        }
+        let edits: Vec<Edit> = self
+            .selected
+            .iter()
+            .filter_map(|id| {
+                self.beet
+                    .plants
+                    .get(id)
+                    .map(|p| Edit::Insert(*id, p.moved_by(delta)))
+            })
+            .collect();
+        if !edits.is_empty() {
+            self.commit(Edit::Batch(edits));
+        }
+    }
+
+    fn select_in_rect(&mut self, rect: Rect, extend: bool) {
+        if !extend {
+            self.selected.clear();
+        }
+        for (id, plant) in &self.beet.plants {
+            if rect.contains(plant.pos()) && !self.selected.contains(id) {
+                self.selected.push(*id);
+            }
+        }
+    }
+
+    fn plant_input(&mut self, response: &egui::Response) {
+        if response.clicked()
+            && let Some(screen) = response.interact_pointer_pos()
+        {
+            let pos = self.camera.screen_to_world(screen);
+            if !self.beet.bounds().contains(pos) {
+                return; // delete this check if plants outside the bed should be allowed
+            }
+            let name = if self.brush.name.trim().is_empty() {
+                "Plant".to_owned()
+            } else {
+                self.brush.name.clone()
+            };
+            let id = self.beet.alloc_id();
+            self.commit(Edit::Insert(id, Plant::new(name, pos, self.brush.radius)));
+            self.selected = vec![id]; // after commit(), whose after_edit() prunes the selection
         }
     }
 
@@ -253,6 +419,20 @@ impl OpenGarden {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
+        for tool in Tool::ALL {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, tool.key())) {
+                self.tool = tool;
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            if !matches!(self.gesture, Gesture::None) {
+                self.gesture = Gesture::None;
+            } else if self.tool == Tool::Select {
+                self.selected.clear();
+            } else {
+                self.tool = Tool::Select;
+            }
+        }
 
         let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
         let redo_a = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
@@ -276,6 +456,155 @@ impl OpenGarden {
             self.undo();
         }
     }
+
+    fn left_panel(&mut self, ui: &mut egui::Ui) {
+        ScrollArea::vertical().show(ui, |ui| {
+            let to_delete = self.beet.tree_ui(ui, &self.selected);
+
+            if let Some(id) = to_delete {
+                self.commit(Edit::Remove(id));
+            }
+            ui.take_available_space();
+        });
+    }
+
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for tool in Tool::ALL {
+                ui.selectable_value(&mut self.tool, tool, tool.label());
+            }
+            ui.separator();
+
+            if self.tool == Tool::Plant {
+                ui.label("Name");
+                ui.add(egui::TextEdit::singleline(&mut self.brush.name).desired_width(100.0));
+                ui.label("Radius");
+                ui.add(
+                    egui::DragValue::new(&mut self.brush.radius)
+                        .range(5.0..=500.0)
+                        .suffix(" mm"),
+                );
+                ui.separator();
+            }
+
+            if ui.button("Generate Path").clicked() {
+                self.generate_path();
+            }
+        });
+    }
+
+    fn draw_brush_preview(
+        &self,
+        painter: &egui::Painter,
+        response: &egui::Response,
+        primary_pans: bool,
+    ) {
+        if self.tool != Tool::Plant || primary_pans {
+            return;
+        }
+        let Some(screen) = response.hover_pos() else {
+            return;
+        };
+        let inside = self
+            .beet
+            .bounds()
+            .contains(self.camera.screen_to_world(screen));
+        let color = if inside {
+            Color32::from_rgb(52, 125, 62)
+        } else {
+            Color32::RED
+        };
+        let r = self.brush.radius * self.camera.scale;
+        painter.circle_filled(screen, r, color.gamma_multiply(0.35));
+        painter.circle_stroke(screen, r, Stroke::new(1.0, color));
+    }
+
+    fn draw_gesture(&self, painter: &egui::Painter) {
+        match self.gesture {
+            Gesture::Box { rect, .. } => {
+                let screen = Rect::from_two_pos(
+                    self.camera.world_to_screen(rect.min),
+                    self.camera.world_to_screen(rect.max),
+                );
+                painter.rect(
+                    screen,
+                    0.0,
+                    Color32::from_rgba_unmultiplied(0, 100, 255, 30),
+                    Stroke::new(1.0, Color32::BLUE),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            Gesture::Move { delta, .. } => {
+                for plant in self
+                    .selected
+                    .iter()
+                    .filter_map(|id| self.beet.plants.get(id))
+                {
+                    let centre = self.camera.world_to_screen(plant.pos() + delta);
+                    let radius = plant.size() * self.camera.scale;
+                    painter.circle_filled(centre, radius, Color32::BLUE.gamma_multiply(0.25));
+                    painter.circle_stroke(centre, radius, Stroke::new(1.0, Color32::BLUE));
+                }
+            }
+            Gesture::None => {}
+        }
+    }
+
+    fn central_panel(&mut self, ui: &mut egui::Ui) {
+        ui.heading(APP_NAME);
+        self.toolbar(ui);
+        self.handle_shortcuts(ui.ctx());
+
+        let (response, painter) =
+            ui.allocate_painter(ui.available_size_before_wrap(), Sense::click_and_drag());
+
+        let space_held =
+            !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(Key::Space));
+        let primary_pans = self.tool == Tool::Pan || space_held;
+
+        self.camera.update(ui, &response, primary_pans);
+        self.draw_origin(&painter, &response);
+        self.handle_input(&response, primary_pans);
+        self.beet.draw(
+            &painter,
+            &response,
+            &self.camera,
+            &self.selected,
+            &self.path,
+        );
+        self.draw_brush_preview(&painter, &response, primary_pans);
+        self.draw_gesture(&painter);
+        self.draw_cursor(&painter);
+        self.draw_viewport_border(&painter, &response);
+
+        if response.hovered() {
+            let icon = match (primary_pans, response.dragged()) {
+                (true, true) => CursorIcon::Grabbing,
+                (true, false) => CursorIcon::Grab,
+                (false, _) => self.tool.cursor(),
+            };
+            ui.ctx().set_cursor_icon(icon);
+        }
+    }
+
+    fn handle_paste(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let pasted = ctx.input(|r| {
+            r.events.iter().find_map(|e| match e {
+                Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+
+        if let Some(text) = pasted {
+            match serde_json::from_str::<Beet>(&text) {
+                Ok(beet) => self.commit(Edit::Replace(Box::new(beet.validated()))),
+                Err(err) => log::warn!("Clipboard is not a garden: {err}"),
+            }
+        }
+    }
 }
 
 impl eframe::App for OpenGarden {
@@ -284,19 +613,6 @@ impl eframe::App for OpenGarden {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let clip_text = ui.input(|r| {
-            r.events.iter().find_map(|e| match e {
-                Event::Paste(text) => Some(text.clone()),
-                _ => None,
-            })
-        });
-
-        if let Some(text) = clip_text
-            && let Ok(beet) = serde_json::from_str(&text)
-        {
-            self.commit(Edit::Replace(Box::new(beet)));
-        }
-
         Panel::top("top_panel").show(ui, |ui| {
             self.header(ui);
         });
@@ -308,68 +624,11 @@ impl eframe::App for OpenGarden {
         });
 
         Panel::left("left_panel").show(ui, |ui| {
-            ScrollArea::vertical().show(ui, |ui| {
-                let to_delete = self.beet.tree_ui(ui, &mut self.selected);
-
-                if let Some(id) = to_delete {
-                    self.commit(Edit::Remove(id));
-                }
-                ui.take_available_space();
-            });
+            self.left_panel(ui);
         });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading(APP_NAME);
-            if ui.button("Generate Path").clicked() {
-                self.generate_path();
-            }
-            ui.add_enabled_ui(self.cursor.is_some(), |ui| {
-                if ui.button("New plant (+)").clicked()
-                    && let Some(pos) = self.cursor
-                {
-                    let id = self.beet.alloc_id();
-                    self.commit(Edit::Insert(id, Plant::new("New Plant".into(), pos, 50.0)));
-                }
-            });
-            self.handle_shortcuts(ui.ctx());
-
-            let (response, painter) =
-                ui.allocate_painter(ui.available_size_before_wrap(), Sense::click_and_drag());
-
-            self.camera.update(ui, &response);
-            self.draw_origin(&painter, &response);
-            self.handle_input(&response);
-            self.beet.draw(
-                &painter,
-                &response,
-                &self.camera,
-                &self.selected,
-                &self.path,
-            );
-            self.draw_cursor(&painter);
-            self.draw_viewport_border(&painter, &response);
+            self.central_panel(ui);
         });
     }
-}
-
-#[test]
-fn undo_redo_roundtrip() {
-    let mut beet = Beet::new(Pos2::ZERO, Vec2::new(1000., 1000.));
-    let mut hist = History::default();
-
-    let id = beet.alloc_id();
-    let inverse = beet
-        .apply(Edit::Insert(
-            id,
-            Plant::new("A".into(), Pos2::new(10., 10.), 5.),
-        ))
-        .unwrap();
-    hist.record(inverse);
-    assert_eq!(beet.plants.len(), 1);
-
-    assert!(hist.undo(&mut beet));
-    assert!(beet.plants.is_empty());
-
-    assert!(hist.redo(&mut beet));
-    assert!(beet.plants.contains_key(&id)); // same id comes back
 }

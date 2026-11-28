@@ -1,4 +1,4 @@
-use egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
+use egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 
 use crate::camera::Camera;
 
@@ -26,6 +26,14 @@ impl Plant {
 
     pub fn size(&self) -> f32 {
         self.size
+    }
+
+    #[must_use]
+    pub fn moved_by(&self, delta: Vec2) -> Self {
+        Self {
+            pos: self.pos + delta,
+            ..self.clone()
+        }
     }
 
     pub fn render(&self, painter: &egui::Painter, camera: &Camera, selected: bool) {

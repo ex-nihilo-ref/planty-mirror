@@ -39,8 +39,7 @@ impl Tool {
         match self {
             Self::Select => CursorIcon::Default,
             Self::Pan => CursorIcon::Grab,
-            Self::Plant => CursorIcon::Crosshair,
-            Self::Grid => CursorIcon::Crosshair,
+            Self::Plant | Self::Grid => CursorIcon::Crosshair,
         }
     }
 }

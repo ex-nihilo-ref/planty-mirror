@@ -185,17 +185,10 @@ impl Timeline {
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.steps.is_empty()
-    }
-
-    /// Time at which command `index` starts.
-    #[must_use]
     pub fn start_of(&self, index: usize) -> f32 {
         self.steps.get(index).map_or(self.total, |s| s.start)
     }
 
-    /// Active command and robot position (bed-relative mm) at time `t` seconds.
     #[must_use]
     pub fn at(&self, t: f32) -> Option<(usize, Pos2)> {
         let last = self.steps.len().checked_sub(1)?;

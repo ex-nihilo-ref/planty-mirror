@@ -12,10 +12,10 @@ use planty_protocol::PlantId;
 
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 pub struct Beet {
-    pub origin: Pos2,
+    origin: Pos2,
     size: Vec2,
 
-    pub plants: BTreeMap<PlantId, Plant>,
+    plants: BTreeMap<PlantId, Plant>,
     next_id: PlantId,
 }
 
@@ -147,7 +147,7 @@ impl Beet {
     ) {
         self.draw_soil(painter, camera);
         self.draw_plants(painter, camera, selected);
-        self.draw_path(painter, camera, path);
+        Self::draw_path(painter, camera, path);
         self.draw_size_hint(painter, camera);
         self.draw_hover_info(painter, response, camera);
     }
@@ -158,7 +158,7 @@ impl Beet {
         }
     }
 
-    fn draw_path(&self, painter: &egui::Painter, camera: &Camera, path: &[(Pos2, Pos2)]) {
+    fn draw_path(painter: &egui::Painter, camera: &Camera, path: &[(Pos2, Pos2)]) {
         for pair in path {
             Self::arrow(
                 painter,
@@ -190,7 +190,7 @@ impl Beet {
         let pos = camera.screen_to_world(pos_real);
 
         let info_text = self.build_hover_text(pos);
-        self.draw_hover_text(painter, pos_real, &info_text);
+        Self::draw_hover_text(painter, pos_real, &info_text);
         self.draw_hover_axes(painter, camera, pos, pos_real);
     }
 
@@ -213,7 +213,7 @@ impl Beet {
         info_text
     }
 
-    fn draw_hover_text(&self, painter: &egui::Painter, pos_real: Pos2, text: &str) {
+    fn draw_hover_text(painter: &egui::Painter, pos_real: Pos2, text: &str) {
         painter.text(
             pos_real,
             Align2::LEFT_TOP,
@@ -290,5 +290,13 @@ impl Beet {
         if out.header_response.clicked() {
             *action = Some(TreeAction::Select(id));
         }
+    }
+
+    pub fn plants(&self) -> &BTreeMap<PlantId, Plant> {
+        &self.plants
+    }
+
+    pub fn origin(&self) -> Pos2 {
+        self.origin
     }
 }

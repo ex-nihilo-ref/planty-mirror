@@ -1,0 +1,342 @@
+use crate::app::{Playback, describe, format_duration};
+use crate::beet::Beet;
+use crate::camera::Camera;
+use crate::route::{self, RouteOptions, RouteStats, Timeline};
+use egui::{Color32, Pos2, ScrollArea, Stroke};
+use planty_protocol::{Command, PlantId, Point, Watering};
+
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct RobotPanel {
+    pub opts: RouteOptions,
+    #[serde(skip)]
+    pub path: Vec<(Pos2, Pos2)>,
+    #[serde(skip)]
+    job: Vec<Command>,
+    #[serde(skip)]
+    timeline: Timeline,
+    #[serde(skip)]
+    stats: Option<RouteStats>,
+    #[serde(skip)]
+    generated_with: Option<RouteOptions>,
+    #[serde(skip)]
+    playback: Playback,
+}
+
+impl RobotPanel {
+    pub(crate) fn clear(&mut self) {
+        self.path.clear();
+        self.job.clear();
+        self.timeline = Timeline::default();
+        self.stats = None;
+        self.generated_with = None;
+        self.playback.playing = false;
+        self.playback.time = 0.0;
+    }
+
+    pub(crate) fn generate(&mut self, beet: &Beet, selected: &[PlantId]) -> Option<String> {
+        self.clear();
+        let origin = beet.origin();
+        let metric = self.opts.metric();
+
+        let mut stops: Vec<(PlantId, Pos2)> = selected
+            .iter()
+            .filter_map(|id| beet.plants().get(id).map(|p| (*id, p.pos())))
+            .collect();
+        if stops.is_empty() {
+            return None;
+        }
+
+        let points: Vec<Pos2> = stops.iter().map(|s| s.1).collect();
+        let identity: Vec<usize> = (0..points.len()).collect();
+        let baseline_cost_mm = route::tour_cost(metric, origin, &points, &identity);
+
+        if self.opts.optimise {
+            let order = route::optimise(metric, origin, &points);
+            stops = order.into_iter().map(|i| stops[i]).collect();
+        }
+
+        let mut last = origin;
+        let (mut travel_mm, mut cost_mm) = (0.0, 0.0);
+        for (_, pos) in &stops {
+            self.path.push((last, *pos));
+            travel_mm += last.distance(*pos);
+            cost_mm += metric.cost(last, *pos);
+            last = *pos;
+        }
+        self.path.push((last, origin));
+        travel_mm += last.distance(origin);
+        cost_mm += metric.cost(last, origin);
+
+        self.job = self.build_job(beet, &stops);
+        self.timeline = Timeline::build(&self.job, metric, self.opts.speed);
+        self.stats = Some(RouteStats {
+            stops: stops.len(),
+            travel_mm,
+            cost_mm,
+            baseline_cost_mm,
+        });
+        self.generated_with = Some(self.opts.clone());
+        Some(format!(
+            "Route: {} stops, {:.1} m, about {}",
+            stops.len(),
+            travel_mm / 1000.0,
+            format_duration(self.timeline.total())
+        ))
+    }
+
+    pub(crate) fn advance(&mut self, ctx: &egui::Context) {
+        if !self.playback.playing {
+            return;
+        }
+        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        self.playback.time += dt * self.playback.rate;
+        let total = self.timeline.total();
+        if self.playback.time >= total {
+            self.playback.time = total;
+            self.playback.playing = false;
+        }
+        ctx.request_repaint();
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn draw(&self, painter: &egui::Painter, camera: &Camera, beet: &Beet, time: f64) {
+        let Some((index, rel)) = self.timeline.at(self.playback.time) else {
+            return;
+        };
+        let scale = camera.scale;
+        let head = camera.world_to_screen(beet.origin() + rel.to_vec2());
+
+        // Plants that have been watered already get a blue ring.
+        for command in self.job.iter().take(index) {
+            if let Command::Water(w) = command
+                && let Some(plant) = beet.plants().get(&w.plant)
+            {
+                painter.circle_stroke(
+                    camera.world_to_screen(plant.pos()),
+                    plant.size() * scale + 2.0,
+                    Stroke::new(2.0, Color32::from_rgb(40, 120, 220)),
+                );
+            }
+        }
+
+        // Gantry beams across the bed.
+        let bed = beet.bounds();
+        let (a, b) = (
+            camera.world_to_screen(bed.min),
+            camera.world_to_screen(bed.max),
+        );
+        let beam = Stroke::new(1.0, Color32::from_gray(140));
+        painter.hline(a.x..=b.x, head.y, beam);
+        painter.vline(head.x, a.y..=b.y, beam);
+
+        // Carriage, with a pulsing splash while the pump runs.
+        if matches!(self.job.get(index), Some(Command::Water(_))) {
+            let pulse = ((time * 6.0).sin() * 0.5 + 0.5) as f32;
+            painter.circle_filled(
+                head,
+                10.0 + 8.0 * pulse,
+                Color32::from_rgba_unmultiplied(40, 120, 220, 90),
+            );
+        }
+        painter.circle_filled(head, 6.0, Color32::from_rgb(240, 140, 20));
+        painter.circle_stroke(head, 6.0, Stroke::new(1.5, Color32::BLACK));
+    }
+
+    pub(crate) fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        beet: &Beet,
+        selected: &[PlantId],
+    ) -> Option<String> {
+        let mut string = None;
+        egui::CollapsingHeader::new("Route")
+            .default_open(true)
+            .show(ui, |ui| {
+                ui.checkbox(&mut self.opts.optimise, "Optimise order")
+                    .on_hover_text("Cheapest tour from the bed origin. Off: selection order.");
+                ui.add(
+                    egui::DragValue::new(&mut self.opts.speed)
+                        .prefix("X speed ")
+                        .suffix(" mm/s")
+                        .range(1.0..=1000.0),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut self.opts.y_cost)
+                        .prefix("Y cost x")
+                        .range(0.1..=10.0)
+                        .speed(0.05),
+                )
+                .on_hover_text("How much more expensive (slower) Y movement is than X");
+                ui.add(
+                    egui::DragValue::new(&mut self.opts.water_ms)
+                        .prefix("Water ")
+                        .suffix(" ms")
+                        .range(0..=60_000),
+                );
+
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!selected.is_empty(), egui::Button::new("Generate"))
+                        .clicked()
+                    {
+                        string = self.generate(beet, selected);
+                    }
+                    if ui
+                        .add_enabled(!self.job.is_empty(), egui::Button::new("Copy commands"))
+                        .on_hover_text("One JSON message per line, as the robot receives them")
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(self.job_as_text());
+                        string = Some(format!("Copied {} commands", self.job.len()));
+                    }
+                });
+
+                if self
+                    .generated_with
+                    .as_ref()
+                    .is_some_and(|g| *g != self.opts)
+                {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "Settings changed, press Generate",
+                    );
+                }
+
+                if let Some(stats) = self.stats {
+                    ui.label(format!(
+                        "{} stops, {:.2} m travel, about {}",
+                        stats.stops,
+                        stats.travel_mm / 1000.0,
+                        format_duration(self.timeline.total()),
+                    ));
+                    if stats.baseline_cost_mm > 0.0 {
+                        let saved = 100.0 * (1.0 - stats.cost_mm / stats.baseline_cost_mm);
+                        if saved.abs() >= 0.5 {
+                            ui.label(format!("{saved:.0} % cheaper than selection order"));
+                        }
+                    }
+                }
+
+                if !self.job.is_empty() {
+                    let total = self.timeline.total();
+                    ui.horizontal(|ui| {
+                        let label = if self.playback.playing {
+                            "Pause"
+                        } else {
+                            "Play"
+                        };
+                        if ui.button(label).clicked() {
+                            if !self.playback.playing && self.playback.time >= total {
+                                self.playback.time = 0.0;
+                            }
+                            self.playback.playing = !self.playback.playing;
+                        }
+                        if ui.button("Stop").clicked() {
+                            self.playback.playing = false;
+                            self.playback.time = 0.0;
+                        }
+                        ui.add(
+                            egui::DragValue::new(&mut self.playback.rate)
+                                .prefix("Playback x")
+                                .range(1.0..=200.0)
+                                .speed(0.5),
+                        );
+                    });
+                    let slider = ui.add(
+                        egui::Slider::new(&mut self.playback.time, 0.0..=total.max(0.1))
+                            .show_value(false),
+                    );
+                    if slider.changed() {
+                        self.playback.playing = false;
+                    }
+                    ui.label(format!(
+                        "{} / {}",
+                        format_duration(self.playback.time),
+                        format_duration(total)
+                    ));
+                }
+            });
+
+        if !self.job.is_empty() {
+            egui::CollapsingHeader::new(format!("Commands ({})", self.job.len()))
+                .id_salt("commands")
+                .default_open(true)
+                .show(ui, |ui| {
+                    let current = self.timeline.at(self.playback.time).map(|(i, _)| i);
+                    let row_height =
+                        ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+
+                    let mut area = ScrollArea::vertical()
+                        .max_height(320.0)
+                        .auto_shrink([false, true]);
+                    if self.playback.playing
+                        && let Some(i) = current
+                    {
+                        area =
+                            area.vertical_scroll_offset((i as f32 * row_height - 100.0).max(0.0));
+                    }
+
+                    let mut seek = None;
+                    area.show_rows(ui, row_height, self.job.len(), |ui, range| {
+                        for i in range {
+                            let text = egui::RichText::new(format!(
+                                "{:>4}  {}",
+                                i + 1,
+                                describe(&self.job[i])
+                            ))
+                            .monospace();
+                            if ui.selectable_label(current == Some(i), text).clicked() {
+                                seek = Some(i);
+                            }
+                        }
+                    });
+                    if let Some(i) = seek {
+                        self.playback.time = self.timeline.start_of(i);
+                        self.playback.playing = false;
+                    }
+                });
+        }
+        ui.separator();
+
+        string
+    }
+
+    /// Positions become bed-relative whole millimeters.
+    #[allow(clippy::cast_possible_truncation)]
+    fn build_job(&self, beet: &Beet, stops: &[(PlantId, Pos2)]) -> Vec<Command> {
+        let mut job = Vec::with_capacity(stops.len() * 2 + 2);
+        job.push(Command::Home);
+        for (id, pos) in stops {
+            let rel = *pos - beet.origin();
+            job.push(Command::MoveTo(Point {
+                x: rel.x.round() as i32,
+                y: rel.y.round() as i32,
+            }));
+            job.push(Command::Water(Watering {
+                plant: *id,
+                duration_ms: self.opts.water_ms,
+            }));
+        }
+        job.push(Command::Home);
+        job
+    }
+
+    /// One JSON message per line, exactly as the robot would receive it.
+    fn job_as_text(&self) -> String {
+        let mut buf = [0u8; planty_protocol::MAX_MESSAGE];
+        let mut out = String::new();
+        for command in &self.job {
+            match planty_protocol::encode(command, &mut buf) {
+                Ok(n) => {
+                    if let Ok(line) = std::str::from_utf8(&buf[..n]) {
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+                Err(err) => log::warn!("Cannot encode {command:?}: {err:?}"),
+            }
+        }
+        out
+    }
+}

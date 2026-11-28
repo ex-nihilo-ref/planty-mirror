@@ -1,0 +1,227 @@
+use egui::{Align, Layout, ScrollArea, Vec2};
+
+use crate::{
+    app::{OpenGarden, VERSION_PERSON},
+    beet::{Beet, TreeAction},
+    edit::Edit,
+    species::Species,
+    tool::Tool,
+};
+
+impl OpenGarden {
+    pub(crate) fn header(&mut self, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| {
+            let is_web = cfg!(target_arch = "wasm32");
+            ui.menu_button("File", |ui| {
+                if !is_web && ui.button("Quit").clicked() {
+                    ui.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                let undo_text = self
+                    .history
+                    .undo_label()
+                    .map_or_else(|| "Undo".to_owned(), |l| format!("Undo {l}"));
+                let redo_text = self
+                    .history
+                    .redo_label()
+                    .map_or_else(|| "Redo".to_owned(), |l| format!("Redo {l}"));
+
+                if ui
+                    .add_enabled(self.history.can_undo(), egui::Button::new(undo_text))
+                    .clicked()
+                {
+                    self.undo();
+                }
+                if ui
+                    .add_enabled(self.history.can_redo(), egui::Button::new(redo_text))
+                    .clicked()
+                {
+                    self.redo();
+                }
+                if ui
+                    .add_enabled(
+                        self.history.can_undo() || self.history.can_redo(),
+                        egui::Button::new("Clear history"),
+                    )
+                    .clicked()
+                {
+                    self.history.clear();
+                }
+
+                if ui.button("Copy garden to clipboard").clicked() {
+                    ui.ctx().copy_text(
+                        serde_json::to_string(&self.beet).expect("Failed to serialise beet"),
+                    );
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                let has_selection = !self.selected.is_empty();
+                if ui
+                    .add_enabled(has_selection, egui::Button::new("Duplicate (Ctrl+D)"))
+                    .clicked()
+                {
+                    self.duplicate_selected();
+                }
+                if ui
+                    .add_enabled(has_selection, egui::Button::new("Delete"))
+                    .clicked()
+                {
+                    self.delete_selected();
+                }
+                if ui.button("Select all (Ctrl+A)").clicked() {
+                    self.select_all();
+                }
+            });
+            ui.menu_button("View", |ui| {
+                if ui.button("Reset").clicked() {
+                    self.camera.reset();
+                }
+                if ui.button("Zoom in").clicked() {
+                    self.camera.zoom(1.25f32);
+                }
+                if ui.button("Zoom out").clicked() {
+                    self.camera.zoom(0.80f32);
+                }
+            });
+            ui.add_space(16.0);
+
+            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
+                egui::widgets::global_theme_preference_buttons(ui);
+            });
+        });
+    }
+
+    pub(crate) fn footer(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.label(format!(
+                "Open Garden version {} ({}) | part of ",
+                env!("CARGO_PKG_VERSION"),
+                VERSION_PERSON,
+            ));
+            ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
+            ui.label("!");
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                egui::warn_if_debug_build(ui);
+                if let Some(pos) = self.cursor {
+                    ui.label(format!("x={:.0}mm y={:.0}mm", pos.x, pos.y));
+                }
+            });
+        });
+    }
+
+    pub(crate) fn robot_panel(&mut self, ui: &mut egui::Ui) {
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.heading("Robot");
+                if let Some(line) = self.robot.ui(ui, &self.beet, &self.selected) {
+                    self.log.push(line);
+                }
+            });
+    }
+
+    pub(crate) fn garden_panel(&mut self, ui: &mut egui::Ui) {
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::CollapsingHeader::new("Properties")
+                    .default_open(true)
+                    .show(ui, |ui| self.properties_ui(ui));
+                ui.separator();
+
+                match self.beet.tree_ui(ui, &self.selected) {
+                    Some(TreeAction::Select(id)) => {
+                        if ui.input(|i| i.modifiers.shift) {
+                            if let Some(i) = self.selected.iter().position(|s| *s == id) {
+                                self.selected.remove(i);
+                            } else {
+                                self.selected.push(id);
+                            }
+                        } else {
+                            self.selected = vec![id];
+                        }
+                    }
+                    Some(TreeAction::Delete(id)) => {
+                        let label = self.beet.plants().get(&id).map_or_else(
+                            || "Deleted plant".to_owned(),
+                            |p| format!("Deleted {} #{id}", p.name()),
+                        );
+                        self.commit(label, Edit::Remove(id));
+                    }
+                    None => {}
+                }
+            });
+    }
+
+    pub(crate) fn palette(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for species in Species::ALL {
+                    self.palette_tile(ui, species);
+                }
+            });
+        });
+    }
+
+    pub(crate) fn toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for tool in Tool::ALL {
+                ui.selectable_value(&mut self.tool, tool, tool.label());
+            }
+
+            ui.separator();
+            if matches!(self.tool, Tool::Plant | Tool::Grid) {
+                ui.label(self.brush.species.name());
+                ui.add(
+                    egui::DragValue::new(&mut self.brush.radius)
+                        .prefix("Radius ")
+                        .range(5.0..=500.0)
+                        .suffix(" mm"),
+                );
+                ui.separator();
+            }
+
+            if self.tool == Tool::Grid {
+                ui.add(
+                    egui::DragValue::new(&mut self.grid.spacing.x)
+                        .prefix("Spacing ")
+                        .range(10.0..=2000.0)
+                        .suffix(" mm"),
+                );
+                if ui
+                    .small_button("= 2r")
+                    .on_hover_text("Set spacing to the plant diameter")
+                    .clicked()
+                {
+                    self.grid.spacing = Vec2::splat(2.0 * self.brush.radius);
+                }
+                ui.add(
+                    egui::DragValue::new(&mut self.grid.spacing.y)
+                        .prefix("x ")
+                        .range(10.0..=2000.0)
+                        .suffix(" mm"),
+                );
+                ui.checkbox(&mut self.grid.stagger, "Stagger");
+                ui.checkbox(&mut self.grid.skip_occupied, "Skip occupied");
+                if ui
+                    .button("Fill bed")
+                    .on_hover_text("Fill the whole bed")
+                    .clicked()
+                {
+                    self.commit_grid(self.beet.bounds());
+                }
+                ui.separator();
+            }
+
+            if ui.button("Restore Demo plants").clicked() {
+                let mut demo = Beet::new(self.beet.origin(), self.beet.bounds().size());
+                demo.generate_demo_plants();
+                self.commit("Restored demo garden", Edit::Replace(Box::new(demo)));
+            }
+            ui.separator();
+            ui.toggle_value(&mut self.show_log, "Log");
+        });
+    }
+}

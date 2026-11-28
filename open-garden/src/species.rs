@@ -55,6 +55,7 @@ impl Species {
     /// Default radius in mm (roughly half the recommended spacing).
     #[must_use]
     pub fn radius(self) -> f32 {
+        #[allow(clippy::match_same_arms)]
         match self {
             Self::Lettuce => 100.0,
             Self::Romaine => 120.0,

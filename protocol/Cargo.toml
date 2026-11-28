@@ -9,3 +9,4 @@ workspace = true
 
 [dependencies]
 serde = {workspace = true}
+serde-json-core = { workspace = true }

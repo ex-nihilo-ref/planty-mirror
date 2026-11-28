@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 planty-protocol = { path = "../protocol/" }
+
 serde = { workspace = true }
 
 egui = "0.37.0"

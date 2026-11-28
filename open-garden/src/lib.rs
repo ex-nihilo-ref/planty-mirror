@@ -5,6 +5,7 @@ mod edit;
 mod grid;
 mod history;
 mod plant;
+mod route;
 mod species;
 mod tool;
 pub use app::OpenGarden;

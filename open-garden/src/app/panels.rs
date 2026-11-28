@@ -4,7 +4,7 @@ use crate::{
     app::{OpenGarden, VERSION_PERSON},
     beet::{Beet, TreeAction},
     edit::Edit,
-    species::Species,
+    species::{Category, Species},
     tool::Tool,
 };
 
@@ -155,16 +155,6 @@ impl OpenGarden {
             });
     }
 
-    pub(crate) fn palette(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::horizontal().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for species in Species::ALL {
-                    self.palette_tile(ui, species);
-                }
-            });
-        });
-    }
-
     pub(crate) fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             for tool in Tool::ALL {
@@ -222,6 +212,36 @@ impl OpenGarden {
             }
             ui.separator();
             ui.toggle_value(&mut self.show_log, "Log");
+        });
+    }
+
+    pub(crate) fn palette(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let current = self.palette_filter.map_or("All", Category::label);
+            egui::ComboBox::from_id_salt("palette_filter")
+                .selected_text(current)
+                .width(110.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.palette_filter, None, "All");
+                    for category in Category::ALL {
+                        ui.selectable_value(
+                            &mut self.palette_filter,
+                            Some(category),
+                            category.label(),
+                        );
+                    }
+                });
+            ui.separator();
+
+            egui::ScrollArea::horizontal().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for species in Species::ALL {
+                        if self.palette_filter.is_none_or(|c| c == species.category()) {
+                            self.palette_tile(ui, species);
+                        }
+                    }
+                });
+            });
         });
     }
 }

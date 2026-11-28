@@ -52,6 +52,19 @@ impl OpenGarden {
             );
         }
 
+        if !mixed {
+            let info = first.species().info();
+            ui.weak(format!(
+                "{} · {} · harvest in ~{} days",
+                info.sun.label(),
+                info.water.label(),
+                info.days_to_maturity
+            ));
+            if !info.note.is_empty() {
+                ui.weak(info.note);
+            }
+        }
+
         // Radius: live preview, merged into one undo step per drag.
         let mixed_radius = selected
             .iter()

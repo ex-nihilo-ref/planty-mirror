@@ -10,7 +10,7 @@ use crate::app::properties::PropField;
 use crate::app::robot::RobotPanel;
 use crate::grid::grid_points;
 use crate::plant::{Plant, paint_icon};
-use crate::species::Species;
+use crate::species::{Category, Species};
 use egui::{
     Align2, Color32, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense,
     Stroke,
@@ -62,6 +62,8 @@ pub struct OpenGarden {
     show_log: bool,
 
     robot: RobotPanel,
+    #[serde(skip)]
+    palette_filter: Option<Category>,
 }
 
 impl Default for OpenGarden {
@@ -83,6 +85,7 @@ impl Default for OpenGarden {
             log: ActivityLog::default(),
             show_log: true,
             robot: RobotPanel::default(),
+            palette_filter: None,
         }
     }
 }
@@ -402,17 +405,26 @@ impl OpenGarden {
             );
         }
 
-        let response = response.on_hover_text(format!(
-            "{}, radius {} mm\nClick to select, drag into the bed",
-            species.name(),
-            species.radius()
-        ));
+        let info = species.info();
+        let response = response.on_hover_ui(|ui| {
+            ui.strong(info.name);
+            ui.label(format!(
+                "Spacing {} mm · harvest in ~{} days",
+                info.spacing_mm, info.days_to_maturity
+            ));
+            ui.label(format!("{} · {}", info.sun.label(), info.water.label()));
+            if !info.note.is_empty() {
+                ui.weak(info.note);
+            }
+            ui.separator();
+            ui.weak("Click to select, drag into the bed");
+        });
 
         if response.drag_started() {
             DragAndDrop::set_payload(ui.ctx(), species);
         } else if response.clicked() {
             self.brush.select(species);
-            self.grid.spacing = Vec2::splat(species.radius() * 2.0);
+            self.grid.spacing = Vec2::splat(species.spacing());
             if self.tool != Tool::Grid {
                 self.tool = Tool::Plant;
             }
@@ -747,10 +759,6 @@ impl OpenGarden {
             .map(Plant::pos);
         clamp_shift(self.beet.bounds(), positions, delta)
     }
-
-    pub(crate) fn gesture(&self) -> &Gesture {
-        &self.gesture
-    }
 }
 
 impl eframe::App for OpenGarden {
@@ -830,9 +838,18 @@ fn format_duration(secs: f32) -> String {
     format!("{} min {:02} s", total / 60, total % 60)
 }
 
+fn describe(command: &Command) -> String {
+    match command {
+        Command::Home => "Home".to_owned(),
+        Command::MoveTo(p) => format!("Move to x={} y={}", p.x, p.y),
+        Command::Water(w) => format!("Water plant {} for {} ms", w.plant, w.duration_ms),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::vec2;
 
     #[test]
     fn clamp_shift_keeps_plants_in_bed() {
@@ -840,13 +857,5 @@ mod tests {
         let positions = [Pos2::new(90., 10.), Pos2::new(50., 50.)];
         let d = clamp_shift(bed, positions.into_iter(), vec2(50., -50.));
         assert_eq!(d, vec2(10., -10.));
-    }
-}
-
-fn describe(command: &Command) -> String {
-    match command {
-        Command::Home => "Home".to_owned(),
-        Command::MoveTo(p) => format!("Move to x={} y={}", p.x, p.y),
-        Command::Water(w) => format!("Water plant {} for {} ms", w.plant, w.duration_ms),
     }
 }

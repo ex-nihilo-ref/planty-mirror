@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 use crate::camera::Camera;
 use crate::edit::Edit;
+use crate::grid::grid_points;
 use crate::plant::Plant;
 use crate::species::Species;
 
@@ -45,32 +46,29 @@ impl Beet {
         self
     }
 
-    fn add_grid(
-        &mut self,
-        species: Species,
-        cols: u8,
-        rows: u8,
-        spacing: Vec2,
-        offset: Vec2,
-        radius: f32,
-    ) {
-        for c in 0..cols {
-            for r in 0..rows {
-                let pos =
-                    self.origin + offset + vec2(f32::from(c) * spacing.x, f32::from(r) * spacing.y);
-                self.add_plant(Plant::new(species, pos, radius));
-            }
-        }
-    }
-
-    # [rustfmt::skip]
     pub fn generate_demo_plants(&mut self) {
-        self.plants.clear();
-        self.add_grid(Species::Lettuce, 5, 8, vec2(50., 100.), vec2(25., 50.), 15.);
-        self.add_grid(Species::Romaine, 4, 10, vec2(100., 50.), vec2(800., 50.), 20.);
-        self.add_grid(Species::Tomato, 3, 3, vec2(250., 300.), vec2(100., 1100.), 80.);
-        self.add_grid(Species::Carrot, 8, 4, vec2(40., 40.), vec2(800., 1100.), 12.);
-        self.add_grid(Species::Basil, 4, 2, vec2(120., 120.), vec2(100., 2200.), 40.);
+        let bed = self.bounds();
+        let bands = [
+            (Species::Lettuce, 600.0),
+            (Species::Carrot, 240.0),
+            (Species::Basil, 500.0),
+            (Species::Tomato, 1200.0),
+            (Species::Marigold, 400.0),
+        ];
+        let mut y = 0.0;
+        for (species, height) in bands {
+            if y + height > bed.height() {
+                break;
+            }
+            let area = Rect::from_min_size(bed.min + vec2(0.0, y), vec2(bed.width(), height));
+            let spacing = species.spacing();
+            if let Some(points) = grid_points(area, Vec2::splat(spacing), spacing / 2.0, false) {
+                for pos in points {
+                    self.add_plant(Plant::new(species, pos, species.radius()));
+                }
+            }
+            y += height;
+        }
     }
 
     #[must_use]

@@ -10,8 +10,8 @@ impl OpenGarden {
         let mut clear = false;
         egui::Area::new(egui::Id::unique("activity_log"))
             .order(egui::Order::Foreground)
-            .pivot(Align2::LEFT_BOTTOM)
-            .fixed_pos(canvas.left_bottom() + Vec2::new(8.0, -8.0))
+            .pivot(Align2::RIGHT_BOTTOM)
+            .fixed_pos(canvas.right_bottom() + Vec2::new(-8.0, -8.0))
             .show(ctx, |ui| {
                 ui.set_opacity(0.92);
                 egui::Frame::popup(ui.style()).show(ui, |ui| {

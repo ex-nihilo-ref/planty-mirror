@@ -80,69 +80,73 @@ impl History {
     }
 }
 
-#[test]
-fn undo_redo_roundtrip() {
-    use crate::plant::Plant;
-    use crate::species::Species;
-    use egui::{Pos2, Vec2};
-    let mut beet = Beet::new(Pos2::ZERO, Vec2::new(1000., 1000.));
-    let mut hist = History::default();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn undo_redo_roundtrip() {
+        use crate::plant::Plant;
+        use crate::species::Species;
+        use egui::{Pos2, Vec2};
+        let mut beet = Beet::new(Pos2::ZERO, Vec2::new(1000., 1000.));
+        let mut hist = History::default();
 
-    let id = beet.alloc_id();
-    let inverse = beet
-        .apply(Edit::Insert(
-            id,
-            Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.),
-        ))
-        .unwrap();
-    hist.record("Test edit", inverse);
-    assert_eq!(beet.plants.len(), 1);
+        let id = beet.alloc_id();
+        let inverse = beet
+            .apply(Edit::Insert(
+                id,
+                Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.),
+            ))
+            .unwrap();
+        hist.record("Test edit", inverse);
+        assert_eq!(beet.plants().len(), 1);
 
-    assert!(hist.undo(&mut beet).is_some());
-    assert!(beet.plants.is_empty());
+        assert!(hist.undo(&mut beet).is_some());
+        assert!(beet.plants().is_empty());
 
-    assert!(hist.redo(&mut beet).is_some());
-    assert!(beet.plants.contains_key(&id)); // same id comes back
-}
+        assert!(hist.redo(&mut beet).is_some());
+        assert!(beet.plants().contains_key(&id)); // same id comes back
+    }
 
-#[test]
-fn insert_over_existing_is_undoable() {
-    use crate::plant::Plant;
-    use crate::species::Species;
-    use egui::{Pos2, Vec2};
-    let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
-    let id = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(1., 0.), 5.));
-    let inv = beet
-        .apply(Edit::Insert(
-            id,
-            Plant::new(Species::Lettuce, Pos2::new(2., 0.), 5.),
-        ))
-        .unwrap();
-    let _ = beet.apply(inv);
-    assert_eq!(beet.plants[&id].pos().x, 1.);
-}
+    #[test]
+    fn insert_over_existing_is_undoable() {
+        use crate::plant::Plant;
+        use crate::species::Species;
+        use egui::{Pos2, Vec2};
+        let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
+        let id = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(1., 0.), 5.));
+        let inv = beet
+            .apply(Edit::Insert(
+                id,
+                Plant::new(Species::Lettuce, Pos2::new(2., 0.), 5.),
+            ))
+            .unwrap();
+        let _ = beet.apply(inv);
+        assert_eq!(beet.plants()[&id].pos().x, 1.);
+    }
 
-#[test]
-fn move_batch_undoes_to_original_positions() {
-    use crate::plant::Plant;
-    use crate::species::Species;
-    use egui::{Pos2, Vec2, vec2};
-    let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
-    let a = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.));
-    let b = beet.add_plant(Plant::new(Species::Romaine, Pos2::new(20., 20.), 5.));
-    let mut hist = History::default();
+    #[test]
+    fn move_batch_undoes_to_original_positions() {
+        use crate::plant::Plant;
+        use crate::species::Species;
+        use egui::{Pos2, Vec2, vec2};
+        let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
+        let a = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.));
+        let b = beet.add_plant(Plant::new(Species::Romaine, Pos2::new(20., 20.), 5.));
+        let mut hist = History::default();
 
-    let edit = Edit::Batch(vec![
-        Edit::Insert(a, beet.plants[&a].moved_by(vec2(5., 0.))),
-        Edit::Insert(b, beet.plants[&b].moved_by(vec2(5., 0.))),
-    ]);
-    hist.record("Test edit", beet.apply(edit).unwrap());
-    assert!((beet.plants[&a].pos().x - 15.).abs() < 1e-3);
+        let edit = Edit::Batch(vec![
+            Edit::Insert(a, beet.plants()[&a].moved_by(vec2(5., 0.))),
+            Edit::Insert(b, beet.plants()[&b].moved_by(vec2(5., 0.))),
+        ]);
+        hist.record("Test edit", beet.apply(edit).unwrap());
+        assert!((beet.plants()[&a].pos().x - 15.).abs() < 1e-3);
 
-    assert!(hist.undo(&mut beet).is_some());
-    assert!((beet.plants[&a].pos().x - 10.).abs() < 1e-3);
-    assert!((beet.plants[&b].pos().x - 20.).abs() < 1e-3);
+        assert!(hist.undo(&mut beet).is_some());
+        assert!((beet.plants()[&a].pos().x - 10.).abs() < 1e-3);
+        assert!((beet.plants()[&b].pos().x - 20.).abs() < 1e-3);
 
-    assert!(hist.redo(&mut beet).is_some());
-    assert!((beet.plants[&b].pos().x - 25.).abs() < 1e-3);
+        assert!(hist.redo(&mut beet).is_some());
+        assert!((beet.plants()[&b].pos().x - 25.).abs() < 1e-3);
+    }
 }

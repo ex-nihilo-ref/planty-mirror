@@ -170,7 +170,7 @@ impl RobotPanel {
                 .on_hover_text("How much more expensive (slower) Y movement is than X");
                 ui.add(
                     egui::DragValue::new(&mut self.opts.water_ms)
-                        .prefix("Water ")
+                        .prefix("Medium water ")
                         .suffix(" ms")
                         .range(0..=60_000),
                 );
@@ -270,6 +270,7 @@ impl RobotPanel {
                     let mut area = ScrollArea::vertical()
                         .max_height(320.0)
                         .auto_shrink([false, true]);
+                    #[allow(clippy::cast_precision_loss)]
                     if self.playback.playing
                         && let Some(i) = current
                     {
@@ -313,9 +314,17 @@ impl RobotPanel {
                 x: rel.x.round() as i32,
                 y: rel.y.round() as i32,
             }));
+
+            let factor = beet
+                .plants()
+                .get(id)
+                .map_or(1.0, |p| p.species().water().factor());
+            #[allow(clippy::cast_precision_loss)]
+            #[allow(clippy::cast_sign_loss)]
+            let duration_ms = (self.opts.water_ms as f32 * factor).round() as u32;
             job.push(Command::Water(Watering {
                 plant: *id,
-                duration_ms: self.opts.water_ms,
+                duration_ms,
             }));
         }
         job.push(Command::Home);

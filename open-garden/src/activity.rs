@@ -42,7 +42,6 @@ impl ActivityLog {
     }
 }
 
-/// "1 plant" / "12 plants"
 #[must_use]
 pub fn n_plants(n: usize) -> String {
     if n == 1 {

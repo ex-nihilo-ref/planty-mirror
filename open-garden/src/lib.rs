@@ -2,6 +2,7 @@ mod app;
 mod beet;
 mod camera;
 mod edit;
+mod grid;
 mod history;
 mod plant;
 mod species;

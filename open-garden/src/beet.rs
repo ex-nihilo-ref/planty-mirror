@@ -60,6 +60,7 @@ impl Beet {
 
     # [rustfmt::skip]
     pub fn generate_demo_plants(&mut self) {
+        self.plants.clear();
         self.add_grid(Species::Lettuce, 5, 8, vec2(50., 100.), vec2(25., 50.), 15.);
         self.add_grid(Species::Romaine, 4, 10, vec2(100., 50.), vec2(800., 50.), 20.);
         self.add_grid(Species::Tomato, 3, 3, vec2(250., 300.), vec2(100., 1100.), 80.);

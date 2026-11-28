@@ -1,10 +1,12 @@
 use crate::beet::Beet;
 use crate::camera::Camera;
 use crate::edit::Edit;
+use crate::grid::{MAX_POINTS, grid_points};
 use crate::history::History;
 use crate::plant::Plant;
 use crate::plant::paint_icon;
 use crate::species::Species;
+use crate::tool::GridOptions;
 use crate::tool::PlantBrush;
 use crate::tool::Tool;
 
@@ -41,6 +43,10 @@ enum Gesture {
         anchor: Pos2,
         delta: Vec2,
     },
+    Grid {
+        anchor: Pos2,
+        rect: Rect,
+    },
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -62,6 +68,7 @@ pub struct OpenGarden {
     tool: Tool,
     #[serde(skip)]
     gesture: Gesture,
+    grid: GridOptions,
 }
 
 impl Default for OpenGarden {
@@ -78,6 +85,7 @@ impl Default for OpenGarden {
             brush: PlantBrush::default(),
             tool: Tool::default(),
             gesture: Gesture::default(),
+            grid: GridOptions::default(),
         }
     }
 }
@@ -202,12 +210,12 @@ impl OpenGarden {
             ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
             ui.label("!");
 
-            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                egui::warn_if_debug_build(ui);
                 if let Some(pos) = self.cursor {
                     ui.label(format!("x={:.0}mm y={:.0}mm", pos.x, pos.y));
                 }
-                egui::warn_if_debug_build(ui);
             });
         });
     }
@@ -218,8 +226,13 @@ impl OpenGarden {
         {
             self.cursor = Some(self.camera.screen_to_world(screen));
         }
-        // Drop a half-finished box if the mode changed mid-drag.
-        if primary_pans || self.tool != Tool::Select {
+        let stale = primary_pans
+            || match self.gesture {
+                Gesture::None => false,
+                Gesture::Box { .. } | Gesture::Move { .. } => self.tool != Tool::Select,
+                Gesture::Grid { .. } => self.tool != Tool::Grid,
+            };
+        if stale {
             self.gesture = Gesture::None;
         }
         if primary_pans {
@@ -228,8 +241,78 @@ impl OpenGarden {
         match self.tool {
             Tool::Select => self.select_input(response),
             Tool::Plant => self.plant_input(response),
+            Tool::Grid => self.grid_input(response),
             Tool::Pan => {}
         }
+    }
+
+    fn grid_input(&mut self, response: &egui::Response) {
+        let pointer = response
+            .interact_pointer_pos()
+            .map(|p| self.camera.screen_to_world(p));
+        let press = response
+            .ctx
+            .input(|i| i.pointer.press_origin())
+            .map(|p| self.camera.screen_to_world(p));
+
+        if response.drag_started_by(PointerButton::Primary)
+            && let Some(anchor) = press
+        {
+            self.gesture = Gesture::Grid {
+                anchor,
+                rect: Rect::from_two_pos(anchor, anchor),
+            };
+        }
+        if response.dragged_by(PointerButton::Primary)
+            && let Some(now) = pointer
+            && let Gesture::Grid { anchor, .. } = self.gesture
+        {
+            self.gesture = Gesture::Grid {
+                anchor,
+                rect: Rect::from_two_pos(anchor, now),
+            };
+        }
+        if response.drag_stopped_by(PointerButton::Primary)
+            && let Gesture::Grid { rect, .. } = std::mem::take(&mut self.gesture)
+        {
+            self.commit_grid(rect);
+        }
+    }
+
+    /// Where plants would go for `area` (clipped to the bed). `None` = too many.
+    fn grid_positions(&self, area: Rect) -> Option<Vec<Pos2>> {
+        let area = area.intersect(self.beet.bounds());
+        let radius = self.brush.radius;
+        let mut points = grid_points(area, self.grid.spacing, radius, self.grid.stagger)?;
+        if self.grid.skip_occupied {
+            points.retain(|p| {
+                !self
+                    .beet
+                    .plants
+                    .values()
+                    .any(|o| o.pos().distance(*p) < o.size() + radius)
+            });
+        }
+        Some(points)
+    }
+
+    fn commit_grid(&mut self, area: Rect) {
+        let Some(points) = self.grid_positions(area) else {
+            return;
+        };
+        if points.is_empty() {
+            return;
+        }
+        let (species, radius) = (self.brush.species, self.brush.radius);
+        let mut edits = Vec::with_capacity(points.len());
+        let mut ids = Vec::with_capacity(points.len());
+        for pos in points {
+            let id = self.beet.alloc_id();
+            ids.push(id);
+            edits.push(Edit::Insert(id, Plant::new(species, pos, radius)));
+        }
+        self.commit(Edit::Batch(edits));
+        self.selected = ids; // in snake order, so "Generate Path" gives a sensible route
     }
 
     fn plant_at(&self, pos: Pos2) -> Option<PlantId> {
@@ -254,6 +337,7 @@ impl OpenGarden {
             }
         }
     }
+
     fn select_input(&mut self, response: &egui::Response) {
         let extend = response.ctx.input(|i| i.modifiers.shift);
 
@@ -306,7 +390,7 @@ impl OpenGarden {
                     anchor,
                     delta: self.clamp_delta(now - anchor),
                 },
-                Gesture::None => Gesture::None,
+                other @ (Gesture::Grid { .. } | Gesture::None) => other,
             };
         }
 
@@ -314,7 +398,7 @@ impl OpenGarden {
             match std::mem::take(&mut self.gesture) {
                 Gesture::Box { rect, .. } => self.select_in_rect(rect, extend),
                 Gesture::Move { delta, .. } => self.commit_move(delta),
-                Gesture::None => {}
+                Gesture::Grid { .. } | Gesture::None => {}
             }
         }
     }
@@ -383,7 +467,7 @@ impl OpenGarden {
 
     fn palette(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::horizontal().show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for species in Species::ALL {
                     self.palette_tile(ui, species);
                 }
@@ -393,7 +477,8 @@ impl OpenGarden {
 
     fn palette_tile(&mut self, ui: &mut egui::Ui, species: Species) {
         let (rect, response) = ui.allocate_exact_size(vec2(72.0, 84.0), Sense::click_and_drag());
-        let selected = self.tool == Tool::Plant && self.brush.species == species;
+        let selected =
+            matches!(self.tool, Tool::Plant | Tool::Grid) && self.brush.species == species;
 
         if ui.is_rect_visible(rect) {
             let visuals = ui.visuals();
@@ -426,7 +511,10 @@ impl OpenGarden {
             DragAndDrop::set_payload(ui.ctx(), species);
         } else if response.clicked() {
             self.brush.select(species);
-            self.tool = Tool::Plant;
+            self.grid.spacing = Vec2::splat(species.radius() * 2.0);
+            if self.tool != Tool::Grid {
+                self.tool = Tool::Plant;
+            }
         }
     }
 
@@ -530,7 +618,7 @@ impl OpenGarden {
             }
 
             ui.separator();
-            if self.tool == Tool::Plant {
+            if matches!(self.tool, Tool::Plant | Tool::Grid) {
                 ui.label(self.brush.species.name());
                 ui.add(
                     egui::DragValue::new(&mut self.brush.radius)
@@ -541,11 +629,45 @@ impl OpenGarden {
                 ui.separator();
             }
 
+            if self.tool == Tool::Grid {
+                ui.add(
+                    egui::DragValue::new(&mut self.grid.spacing.x)
+                        .prefix("Spacing ")
+                        .range(10.0..=2000.0)
+                        .suffix(" mm"),
+                );
+                if ui
+                    .small_button("= 2r")
+                    .on_hover_text("Set spacing to the plant diameter")
+                    .clicked()
+                {
+                    self.grid.spacing = Vec2::splat(2.0 * self.brush.radius);
+                }
+                ui.add(
+                    egui::DragValue::new(&mut self.grid.spacing.y)
+                        .prefix("x ")
+                        .range(10.0..=2000.0)
+                        .suffix(" mm"),
+                );
+                ui.checkbox(&mut self.grid.stagger, "Stagger");
+                ui.checkbox(&mut self.grid.skip_occupied, "Skip occupied");
+                if ui
+                    .button("Fill bed")
+                    .on_hover_text("Fill the whole bed")
+                    .clicked()
+                {
+                    self.commit_grid(self.beet.bounds());
+                }
+                ui.separator();
+            }
+
             if ui.button("Generate Path").clicked() {
                 self.generate_path();
             }
             if ui.button("Restore Demo plants").clicked() {
-                self.beet.generate_demo_plants();
+                let mut demo = Beet::new(self.beet.origin, self.beet.bounds().size());
+                demo.generate_demo_plants();
+                self.commit(Edit::Replace(Box::new(demo)));
             }
         });
     }
@@ -628,8 +750,50 @@ impl OpenGarden {
                     painter.circle_stroke(centre, radius, Stroke::new(1.0, Color32::BLUE));
                 }
             }
+            Gesture::Grid { rect, .. } => self.draw_grid_preview(painter, rect),
             Gesture::None => {}
         }
+    }
+
+    fn draw_grid_preview(&self, painter: &egui::Painter, rect: Rect) {
+        let area = rect.intersect(self.beet.bounds());
+        let screen = Rect::from_two_pos(
+            self.camera.world_to_screen(area.min),
+            self.camera.world_to_screen(area.max),
+        );
+        let points = self.grid_positions(rect);
+        let color = if points.is_some() {
+            Color32::from_rgb(52, 125, 62)
+        } else {
+            Color32::RED
+        };
+
+        painter.rect(
+            screen,
+            0.0,
+            color.gamma_multiply(0.12),
+            Stroke::new(1.0, color),
+            egui::StrokeKind::Inside,
+        );
+
+        let label = if let Some(points) = &points {
+            let r = self.brush.radius * self.camera.scale;
+            for p in points {
+                let c = self.camera.world_to_screen(*p);
+                painter.circle_filled(c, r, color.gamma_multiply(0.3));
+                painter.circle_stroke(c, r, Stroke::new(1.0, color));
+            }
+            format!("{} x {}", self.brush.species.name(), points.len())
+        } else {
+            format!("Too many plants (max {MAX_POINTS})")
+        };
+        painter.text(
+            screen.left_top(),
+            Align2::LEFT_BOTTOM,
+            label,
+            FontId::proportional(14.0),
+            color,
+        );
     }
 
     fn central_panel(&mut self, ui: &mut egui::Ui) {
@@ -696,14 +860,13 @@ impl eframe::App for OpenGarden {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.handle_paste(ui.ctx());
         Panel::top("top_panel").show(ui, |ui| {
             self.header(ui);
         });
 
         Panel::bottom("bottom_panel").show(ui, |ui| {
-            ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                self.footer(ui);
-            });
+            self.footer(ui);
         });
 
         Panel::bottom("palette").show(ui, |ui| {

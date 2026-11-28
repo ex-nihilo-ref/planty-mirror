@@ -6,6 +6,7 @@ use std::fmt::Write;
 use crate::camera::Camera;
 use crate::edit::Edit;
 use crate::plant::Plant;
+use crate::species::Species;
 
 use planty_protocol::PlantId;
 
@@ -41,7 +42,7 @@ impl Beet {
 
     fn add_grid(
         &mut self,
-        name: &str,
+        species: Species,
         cols: u8,
         rows: u8,
         spacing: Vec2,
@@ -52,14 +53,18 @@ impl Beet {
             for r in 0..rows {
                 let pos =
                     self.origin + offset + vec2(f32::from(c) * spacing.x, f32::from(r) * spacing.y);
-                self.add_plant(Plant::new(name.to_owned(), pos, radius));
+                self.add_plant(Plant::new(species, pos, radius));
             }
         }
     }
 
+    # [rustfmt::skip]
     pub fn generate_demo_plants(&mut self) {
-        self.add_grid("Lettuce", 5, 8, vec2(50., 100.), vec2(25., 50.), 15.);
-        self.add_grid("Romaine", 4, 10, vec2(100., 50.), vec2(800., 50.), 20.);
+        self.add_grid(Species::Lettuce, 5, 8, vec2(50., 100.), vec2(25., 50.), 15.);
+        self.add_grid(Species::Romaine, 4, 10, vec2(100., 50.), vec2(800., 50.), 20.);
+        self.add_grid(Species::Tomato, 3, 3, vec2(250., 300.), vec2(100., 1100.), 80.);
+        self.add_grid(Species::Carrot, 8, 4, vec2(40., 40.), vec2(800., 1100.), 12.);
+        self.add_grid(Species::Basil, 4, 2, vec2(120., 120.), vec2(100., 2200.), 40.);
     }
 
     #[must_use]

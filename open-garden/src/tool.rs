@@ -1,5 +1,7 @@
 use egui::{CursorIcon, Key};
 
+use crate::species::Species;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
     #[default]
@@ -39,10 +41,10 @@ impl Tool {
     }
 }
 
-/// Parameters for the Plant tool.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
 pub struct PlantBrush {
-    pub name: String,
+    pub species: Species,
     /// Radius in mm
     pub radius: f32,
 }
@@ -50,8 +52,15 @@ pub struct PlantBrush {
 impl Default for PlantBrush {
     fn default() -> Self {
         Self {
-            name: "Lettuce".into(),
-            radius: 25.0,
+            species: Species::default(),
+            radius: Species::default().radius(),
         }
+    }
+}
+
+impl PlantBrush {
+    pub fn select(&mut self, species: Species) {
+        self.species = species;
+        self.radius = species.radius();
     }
 }

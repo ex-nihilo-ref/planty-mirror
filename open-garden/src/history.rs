@@ -54,6 +54,7 @@ impl History {
 #[test]
 fn undo_redo_roundtrip() {
     use crate::plant::Plant;
+    use crate::species::Species;
     use egui::{Pos2, Vec2};
     let mut beet = Beet::new(Pos2::ZERO, Vec2::new(1000., 1000.));
     let mut hist = History::default();
@@ -62,7 +63,7 @@ fn undo_redo_roundtrip() {
     let inverse = beet
         .apply(Edit::Insert(
             id,
-            Plant::new("A".into(), Pos2::new(10., 10.), 5.),
+            Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.),
         ))
         .unwrap();
     hist.record(inverse);
@@ -78,13 +79,14 @@ fn undo_redo_roundtrip() {
 #[test]
 fn insert_over_existing_is_undoable() {
     use crate::plant::Plant;
+    use crate::species::Species;
     use egui::{Pos2, Vec2};
     let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
-    let id = beet.add_plant(Plant::new("A".into(), Pos2::new(1., 0.), 5.));
+    let id = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(1., 0.), 5.));
     let inv = beet
         .apply(Edit::Insert(
             id,
-            Plant::new("A".into(), Pos2::new(2., 0.), 5.),
+            Plant::new(Species::Lettuce, Pos2::new(2., 0.), 5.),
         ))
         .unwrap();
     let _ = beet.apply(inv);
@@ -94,10 +96,11 @@ fn insert_over_existing_is_undoable() {
 #[test]
 fn move_batch_undoes_to_original_positions() {
     use crate::plant::Plant;
+    use crate::species::Species;
     use egui::{Pos2, Vec2, vec2};
     let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
-    let a = beet.add_plant(Plant::new("A".into(), Pos2::new(10., 10.), 5.));
-    let b = beet.add_plant(Plant::new("B".into(), Pos2::new(20., 20.), 5.));
+    let a = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.));
+    let b = beet.add_plant(Plant::new(Species::Romaine, Pos2::new(20., 20.), 5.));
     let mut hist = History::default();
 
     let edit = Edit::Batch(vec![

@@ -1,10 +1,14 @@
 use egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 
-use crate::camera::Camera;
+use crate::{
+    camera::Camera,
+    species::{Look, Species},
+};
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct Plant {
-    name: String,
+    #[serde(default)]
+    species: Species,
     /// Position of the Plant in mm
     pos: Pos2,
     /// Radius of the Plant in mm
@@ -12,16 +16,20 @@ pub struct Plant {
 }
 
 impl Plant {
-    pub fn new(name: String, pos: Pos2, size: f32) -> Self {
-        Self { name, pos, size }
+    pub fn new(species: Species, pos: Pos2, size: f32) -> Self {
+        Self { species, pos, size }
+    }
+
+    pub fn species(&self) -> Species {
+        self.species
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.species.name()
     }
 
     pub fn pos(&self) -> Pos2 {
         self.pos
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
     }
 
     pub fn size(&self) -> f32 {
@@ -49,11 +57,12 @@ impl Plant {
             return;
         }
 
+        let look = self.species.look();
         painter.circle_stroke(pos, size, Stroke::new(1f32, color));
         if size < 5f32 {
-            painter.circle_filled(pos, size.max(1.5), Color32::from_rgb(52, 125, 62));
+            painter.circle_filled(pos, size.max(1.5), look.outer);
         } else {
-            draw_plant(painter, pos, size);
+            draw_plant(painter, pos, size, &look);
         }
     }
 
@@ -62,24 +71,17 @@ impl Plant {
     }
 }
 
+pub fn paint_icon(painter: &Painter, pos: Pos2, radius: f32, species: Species) {
+    draw_plant(painter, pos, radius, &species.look());
+}
+
 /// Draws a small plant
 #[allow(clippy::cast_precision_loss)]
-fn draw_plant(painter: &Painter, pos: Pos2, radius: f32) {
-    let outer_col = Color32::from_rgb(52, 125, 62);
-    let inner_col = Color32::from_rgb(120, 190, 90);
-
-    // Soft ground shadow
+fn draw_plant(painter: &Painter, pos: Pos2, radius: f32, look: &Look) {
     painter.circle_filled(pos, radius, Color32::from_black_alpha(35));
 
-    // (leaf count, leaf length, leaf width, angle offset, color mix 0..1)
-    let layers = [
-        (7, 1.00, 0.46, 0.0, 0.0),
-        (6, 0.72, 0.40, std::f32::consts::PI / 6.0, 0.45),
-        (5, 0.45, 0.32, std::f32::consts::PI / 9.0, 0.8),
-    ];
-
-    for (layer_idx, &(count, length, width, offset, mix)) in layers.iter().enumerate() {
-        let color = outer_col.lerp_to_gamma(inner_col, mix);
+    for (layer_idx, &(count, length, width, offset, mix)) in look.layers.iter().enumerate() {
+        let color = look.outer.lerp_to_gamma(look.inner, mix);
 
         for i in 0..count {
             // Deterministic slight variation so it doesn't look mechanical
@@ -94,12 +96,25 @@ fn draw_plant(painter: &Painter, pos: Pos2, radius: f32) {
         }
     }
 
+    if let Some(fruit) = look.fruit {
+        for i in 0..5 {
+            let angle = std::f32::consts::TAU * i as f32 / 5.0 + 0.4;
+            let p = pos + vec2(angle.cos(), angle.sin()) * (0.5 * radius);
+            painter.circle_filled(p, 0.08 * radius, fruit);
+            painter.circle_stroke(
+                p,
+                0.08 * radius,
+                Stroke::new(0.01 * radius, Color32::from_black_alpha(60)),
+            );
+        }
+    }
+
     // Center bud
-    painter.circle_filled(pos, 0.09 * radius, Color32::from_rgb(190, 225, 120));
+    painter.circle_filled(pos, 0.09 * radius, look.bud);
     painter.circle_stroke(
         pos,
         0.09 * radius,
-        Stroke::new(0.015 * radius, Color32::from_rgb(90, 150, 70)),
+        Stroke::new(0.015 * radius, Color32::from_black_alpha(70)),
     );
 }
 

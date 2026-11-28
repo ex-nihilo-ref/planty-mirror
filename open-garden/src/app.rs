@@ -1,11 +1,18 @@
+use crate::beet::Beet;
 use crate::camera::Camera;
 use crate::edit::Edit;
 use crate::history::History;
+use crate::plant::Plant;
+use crate::plant::paint_icon;
+use crate::species::Species;
 use crate::tool::PlantBrush;
 use crate::tool::Tool;
-use crate::{beet::Beet, plant::Plant};
 
+use egui::Align2;
+use egui::DragAndDrop;
+use egui::FontId;
 use egui::PointerButton;
+use egui::vec2;
 use egui::{
     Align, Color32, CursorIcon, Event, Key, KeyboardShortcut, Layout, Modifiers, Panel, Pos2, Rect,
     ScrollArea, Sense, Stroke, Vec2,
@@ -356,22 +363,70 @@ impl OpenGarden {
         }
     }
 
+    fn place_plant(&mut self, species: Species, radius: f32, pos: Pos2) {
+        if !self.beet.bounds().contains(pos) {
+            return;
+        }
+        let id = self.beet.alloc_id();
+        self.commit(Edit::Insert(id, Plant::new(species, pos, radius)));
+        self.selected = vec![id];
+    }
+
     fn plant_input(&mut self, response: &egui::Response) {
         if response.clicked()
             && let Some(screen) = response.interact_pointer_pos()
         {
             let pos = self.camera.screen_to_world(screen);
-            if !self.beet.bounds().contains(pos) {
-                return; // delete this check if plants outside the bed should be allowed
-            }
-            let name = if self.brush.name.trim().is_empty() {
-                "Plant".to_owned()
+            self.place_plant(self.brush.species, self.brush.radius, pos);
+        }
+    }
+
+    fn palette(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for species in Species::ALL {
+                    self.palette_tile(ui, species);
+                }
+            });
+        });
+    }
+
+    fn palette_tile(&mut self, ui: &mut egui::Ui, species: Species) {
+        let (rect, response) = ui.allocate_exact_size(vec2(72.0, 84.0), Sense::click_and_drag());
+        let selected = self.tool == Tool::Plant && self.brush.species == species;
+
+        if ui.is_rect_visible(rect) {
+            let visuals = ui.visuals();
+            let fill = if selected {
+                visuals.selection.bg_fill
+            } else if response.hovered() {
+                visuals.widgets.hovered.bg_fill
             } else {
-                self.brush.name.clone()
+                visuals.widgets.inactive.weak_bg_fill
             };
-            let id = self.beet.alloc_id();
-            self.commit(Edit::Insert(id, Plant::new(name, pos, self.brush.radius)));
-            self.selected = vec![id]; // after commit(), whose after_edit() prunes the selection
+            let painter = ui.painter();
+            painter.rect_filled(rect, 6.0, fill);
+            paint_icon(painter, rect.center_top() + vec2(0.0, 32.0), 24.0, species);
+            painter.text(
+                rect.center_bottom() - Vec2 { x: 0.0, y: 6.0 },
+                Align2::CENTER_BOTTOM,
+                species.name(),
+                FontId::proportional(12.0),
+                visuals.text_color(),
+            );
+        }
+
+        let response = response.on_hover_text(format!(
+            "{}, radius {} mm\nClick to select, drag into the bed",
+            species.name(),
+            species.radius()
+        ));
+
+        if response.drag_started() {
+            DragAndDrop::set_payload(ui.ctx(), species);
+        } else if response.clicked() {
+            self.brush.select(species);
+            self.tool = Tool::Plant;
         }
     }
 
@@ -473,14 +528,13 @@ impl OpenGarden {
             for tool in Tool::ALL {
                 ui.selectable_value(&mut self.tool, tool, tool.label());
             }
-            ui.separator();
 
+            ui.separator();
             if self.tool == Tool::Plant {
-                ui.label("Name");
-                ui.add(egui::TextEdit::singleline(&mut self.brush.name).desired_width(100.0));
-                ui.label("Radius");
+                ui.label(self.brush.species.name());
                 ui.add(
                     egui::DragValue::new(&mut self.brush.radius)
+                        .prefix("Radius ")
                         .range(5.0..=500.0)
                         .suffix(" mm"),
                 );
@@ -490,7 +544,33 @@ impl OpenGarden {
             if ui.button("Generate Path").clicked() {
                 self.generate_path();
             }
+            if ui.button("Restore Demo plants").clicked() {
+                self.beet.generate_demo_plants();
+            }
         });
+    }
+
+    fn handle_drop(&mut self, response: &egui::Response) {
+        let ctx = &response.ctx;
+        let Some(species) = DragAndDrop::payload::<Species>(ctx).map(|s| *s) else {
+            return;
+        };
+        if !ctx.input(|i| i.pointer.any_released()) || !response.contains_pointer() {
+            return;
+        }
+        if let Some(screen) = ctx.pointer_latest_pos() {
+            let pos = self.camera.screen_to_world(screen);
+            self.place_plant(species, species.radius(), pos);
+        }
+    }
+
+    /// What would be placed right now: a dragged tile, or the Plant tool's brush.
+    fn pending_plant(&self, ctx: &egui::Context, primary_pans: bool) -> Option<(Species, f32)> {
+        if let Some(species) = DragAndDrop::payload::<Species>(ctx) {
+            return Some((*species, species.radius()));
+        }
+        (self.tool == Tool::Plant && !primary_pans)
+            .then_some((self.brush.species, self.brush.radius))
     }
 
     fn draw_brush_preview(
@@ -499,24 +579,26 @@ impl OpenGarden {
         response: &egui::Response,
         primary_pans: bool,
     ) {
-        if self.tool != Tool::Plant || primary_pans {
+        let ctx = &response.ctx;
+        let Some((species, radius)) = self.pending_plant(ctx, primary_pans) else {
             return;
+        };
+        let Some(screen) = ctx
+            .pointer_latest_pos()
+            .filter(|p| response.rect.contains(*p))
+        else {
+            return;
+        };
+        let pos = self.camera.screen_to_world(screen);
+
+        Plant::new(species, pos, radius).render(painter, &self.camera, false);
+        if !self.beet.bounds().contains(pos) {
+            painter.circle_stroke(
+                screen,
+                radius * self.camera.scale,
+                Stroke::new(2.0, Color32::RED),
+            );
         }
-        let Some(screen) = response.hover_pos() else {
-            return;
-        };
-        let inside = self
-            .beet
-            .bounds()
-            .contains(self.camera.screen_to_world(screen));
-        let color = if inside {
-            Color32::from_rgb(52, 125, 62)
-        } else {
-            Color32::RED
-        };
-        let r = self.brush.radius * self.camera.scale;
-        painter.circle_filled(screen, r, color.gamma_multiply(0.35));
-        painter.circle_stroke(screen, r, Stroke::new(1.0, color));
     }
 
     fn draw_gesture(&self, painter: &egui::Painter) {
@@ -565,6 +647,7 @@ impl OpenGarden {
         self.camera.update(ui, &response, primary_pans);
         self.draw_origin(&painter, &response);
         self.handle_input(&response, primary_pans);
+        self.handle_drop(&response);
         self.beet.draw(
             &painter,
             &response,
@@ -621,6 +704,10 @@ impl eframe::App for OpenGarden {
             ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                 self.footer(ui);
             });
+        });
+
+        Panel::bottom("palette").show(ui, |ui| {
+            self.palette(ui);
         });
 
         Panel::left("left_panel").show(ui, |ui| {

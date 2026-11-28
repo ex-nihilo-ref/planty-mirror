@@ -3,6 +3,7 @@ use egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 use crate::{
     camera::Camera,
     species::{Look, Species},
+    sprites,
 };
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -85,7 +86,7 @@ impl Plant {
         painter.circle_stroke(pos, size, Stroke::new(1f32, color));
         if size < 5f32 {
             painter.circle_filled(pos, size.max(1.5), look.outer);
-        } else {
+        } else if !sprites::paint(painter, pos, size, self.species) {
             draw_plant(painter, pos, size, &look);
         }
     }
@@ -96,7 +97,9 @@ impl Plant {
 }
 
 pub fn paint_icon(painter: &Painter, pos: Pos2, radius: f32, species: Species) {
-    draw_plant(painter, pos, radius, &species.look());
+    if !sprites::paint(painter, pos, radius, species) {
+        draw_plant(painter, pos, radius, &species.look());
+    }
 }
 
 /// Draws a small plant

@@ -13,7 +13,11 @@ planty-protocol = { path = "../protocol/" }
 serde = { workspace = true }
 
 egui = "0.37.0"
+egui_extras = { version = "0.37.0", default-features = false, features = [
+    "svg",
+] }
 eframe = { version = "0.37.0", features = ["persistence"] }
+
 log = "0.4.27"
 serde_json = "1.0.154"
 

@@ -19,6 +19,11 @@ pub struct Beet {
     next_id: PlantId,
 }
 
+pub enum TreeAction {
+    Select(PlantId),
+    Delete(PlantId),
+}
+
 impl Beet {
     pub fn new(origin: Pos2, size: Vec2) -> Self {
         Self {
@@ -245,40 +250,45 @@ impl Beet {
         id
     }
 
-    pub fn tree_ui(&self, ui: &mut egui::Ui, selected: &[PlantId]) -> Option<PlantId> {
-        let mut to_delete: Option<PlantId> = None;
+    pub fn tree_ui(&self, ui: &mut egui::Ui, selected: &[PlantId]) -> Option<TreeAction> {
+        let mut action = None;
         CollapsingHeader::new("Beet")
             .default_open(true)
             .show(ui, |ui| {
                 for (id, plant) in &self.plants {
-                    self.plant_tree_ui(ui, id, plant, selected, &mut to_delete);
+                    Self::plant_tree_ui(ui, *id, plant, selected, &mut action);
                 }
             });
-        to_delete
+        action
     }
 
     fn plant_tree_ui(
-        &self,
         ui: &mut egui::Ui,
-        id: &PlantId,
+        id: PlantId,
         plant: &Plant,
         selected: &[PlantId],
-        to_delete: &mut Option<PlantId>,
+        action: &mut Option<TreeAction>,
     ) {
-        let is_selected = selected.contains(id);
-        CollapsingHeader::new(format!("{} ({})", plant.name(), id.value()))
+        let mut title = egui::RichText::new(format!("{} ({})", plant.name(), id.value()));
+        if selected.contains(&id) {
+            title = title.color(Color32::BLUE).strong();
+        }
+        let out = CollapsingHeader::new(title)
             .id_salt(id)
             .default_open(false)
             .show(ui, |ui| {
-                let color = if is_selected {
-                    Color32::BLUE
-                } else {
-                    ui.visuals().text_color()
-                };
-                ui.colored_label(color, format!("Pos: {},{}", plant.pos().x, plant.pos().y));
+                ui.label(format!(
+                    "x={:.0} y={:.0} mm, r={:.0} mm",
+                    plant.pos().x,
+                    plant.pos().y,
+                    plant.size()
+                ));
                 if ui.button("Delete").clicked() {
-                    *to_delete = Some(*id);
+                    *action = Some(TreeAction::Delete(id));
                 }
             });
+        if out.header_response.clicked() {
+            *action = Some(TreeAction::Select(id));
+        }
     }
 }

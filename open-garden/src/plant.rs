@@ -37,6 +37,30 @@ impl Plant {
     }
 
     #[must_use]
+    pub fn with_species(&self, species: Species) -> Self {
+        Self {
+            species,
+            ..self.clone()
+        }
+    }
+
+    #[must_use]
+    pub fn with_size(&self, size: f32) -> Self {
+        Self {
+            size,
+            ..self.clone()
+        }
+    }
+
+    #[must_use]
+    pub fn with_pos(&self, pos: Pos2) -> Self {
+        Self {
+            pos,
+            ..self.clone()
+        }
+    }
+
+    #[must_use]
     pub fn moved_by(&self, delta: Vec2) -> Self {
         Self {
             pos: self.pos + delta,

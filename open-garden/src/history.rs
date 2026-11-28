@@ -40,6 +40,10 @@ impl History {
         Self::step(&mut self.redo, &mut self.undo, beet)
     }
 
+    pub fn invalidate_redo(&mut self) {
+        self.redo.clear();
+    }
+
     fn step(from: &mut Vec<Edit>, to: &mut Vec<Edit>, beet: &mut Beet) -> bool {
         let Some(edit) = from.pop() else { return false };
         if let Some(inverse) = beet.apply(edit) {

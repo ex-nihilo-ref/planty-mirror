@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use egui::{
-    Align2, CollapsingHeader, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2,
-    vec2,
-};
+use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2, vec2};
 use jiff::civil::Date;
 use planty_protocol::PlantId;
 
@@ -25,11 +22,6 @@ pub struct Beet {
 
     plants: BTreeMap<PlantId, Plant>,
     next_id: PlantId,
-}
-
-pub enum TreeAction {
-    Select(PlantId),
-    Delete(PlantId),
 }
 
 impl Beet {
@@ -243,48 +235,6 @@ impl Beet {
         let id = self.next_id;
         self.next_id = id.next().expect("PlantId space exhausted");
         id
-    }
-
-    pub fn tree_ui(&self, ui: &mut egui::Ui, selected: &[PlantId]) -> Option<TreeAction> {
-        let mut action = None;
-        CollapsingHeader::new("Beet")
-            .default_open(true)
-            .show(ui, |ui| {
-                for (id, plant) in &self.plants {
-                    Self::plant_tree_ui(ui, *id, plant, selected, &mut action);
-                }
-            });
-        action
-    }
-
-    fn plant_tree_ui(
-        ui: &mut egui::Ui,
-        id: PlantId,
-        plant: &Plant,
-        selected: &[PlantId],
-        action: &mut Option<TreeAction>,
-    ) {
-        let mut title = egui::RichText::new(format!("{} ({})", plant.name(), id.value()));
-        if selected.contains(&id) {
-            title = title.color(ui.visuals().selection.stroke.color).strong();
-        }
-        let out = CollapsingHeader::new(title)
-            .id_salt(id)
-            .default_open(false)
-            .show(ui, |ui| {
-                ui.label(format!(
-                    "x={:.0} y={:.0} mm, r={:.0} mm",
-                    plant.pos().x,
-                    plant.pos().y,
-                    plant.size()
-                ));
-                if ui.button("Delete").clicked() {
-                    *action = Some(TreeAction::Delete(id));
-                }
-            });
-        if out.header_response.clicked() {
-            *action = Some(TreeAction::Select(id));
-        }
     }
 
     pub fn plants(&self) -> &BTreeMap<PlantId, Plant> {

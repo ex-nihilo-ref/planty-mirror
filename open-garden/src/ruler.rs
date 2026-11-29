@@ -47,7 +47,7 @@ pub fn snap(pos: Pos2, origin: Pos2, step: f32) -> Pos2 {
     pos2(round(pos.x, origin.x), round(pos.y, origin.y))
 }
 
-/// Grid lines over the visible part of the bed, labelled with the position in the bed.
+/// Grid lines over the visible part of the bed, labeled with the position in the bed.
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 pub fn draw_grid(painter: &Painter, camera: &Camera, bed: Rect, theme: &Theme) {
     let clip = painter.clip_rect();
@@ -121,7 +121,7 @@ pub fn draw_scale_bar(painter: &Painter, camera: &Camera, theme: &Theme) {
     painter.vline(left, y - 4.0..=y + 4.0, stroke);
     painter.vline(right, y - 4.0..=y + 4.0, stroke);
     painter.text(
-        pos2((left + right) / 2.0, y - 6.0),
+        pos2(f32::midpoint(left, right), y - 6.0),
         Align2::CENTER_BOTTOM,
         format_length(step),
         FontId::proportional(12.0),

@@ -4,9 +4,11 @@ mod draw;
 mod gesture;
 mod overlay;
 mod panels;
+mod plant_list;
 mod profile;
 mod properties;
 mod robot;
+mod summary;
 
 use egui::{
     Align2, Color32, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense,
@@ -15,6 +17,7 @@ use egui::{Panel, PointerButton, Pos2, Rect, Vec2};
 use planty_protocol::{MACHINE, PlantId};
 
 use crate::activity::{ActivityLog, n_plants};
+use crate::app::plant_list::PlantList;
 use crate::app::{gesture::Gesture, properties::PropField, robot::RobotPanel};
 use crate::beet::Beet;
 use crate::camera::Camera;
@@ -74,6 +77,9 @@ pub struct OpenGarden {
     show_robot_panel: bool,
     show_grid: bool,
     snap: bool,
+
+    #[serde(skip)]
+    plant_list: plant_list::PlantList,
 }
 
 impl Default for OpenGarden {
@@ -109,6 +115,7 @@ impl Default for OpenGarden {
             show_robot_panel: true,
             show_grid: true,
             snap: true,
+            plant_list: PlantList::default(),
         }
     }
 }
@@ -409,8 +416,6 @@ impl OpenGarden {
     }
 
     fn central_panel(&mut self, ui: &mut egui::Ui) {
-        let theme = Theme::new(ui.visuals());
-
         ui.horizontal(|ui| {
             ui.heading(APP_NAME);
             ui.add_space(16.0);

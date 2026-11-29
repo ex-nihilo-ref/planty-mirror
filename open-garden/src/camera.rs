@@ -59,6 +59,12 @@ impl Camera {
         self.zoom_at(center, factor);
     }
 
+    pub fn focus(&mut self, world: Pos2, scale: f32) {
+        self.scale = scale.clamp(MIN_SCALE, MAX_SCALE);
+        self.position = (self.viewport_size / (2.0 * self.scale) - world.to_vec2()).to_pos2();
+        self.velocity = Vec2::ZERO;
+    }
+
     pub fn update(&mut self, ui: &egui::Ui, response: &egui::Response, primary_pans: bool) {
         self.origin = response.rect.min;
         self.viewport_size = response.rect.size();
@@ -124,5 +130,17 @@ mod tests {
         let before = cam.screen_to_world(cursor);
         cam.zoom_at(cursor, 1.5);
         assert!((cam.screen_to_world(cursor) - before).length() < 1e-3);
+    }
+
+    #[test]
+    fn focus_centres_the_point() {
+        let mut cam = Camera {
+            origin: Pos2::new(10., 20.),
+            viewport_size: Vec2::new(400., 200.),
+            ..Camera::default()
+        };
+        cam.focus(Pos2::new(1000., 500.), 2.0);
+        let centre = cam.world_to_screen(Pos2::new(1000., 500.));
+        assert!((centre - Pos2::new(210., 120.)).length() < 1e-3);
     }
 }

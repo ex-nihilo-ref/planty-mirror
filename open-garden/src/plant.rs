@@ -54,6 +54,23 @@ impl Plant {
         }
     }
 
+    #[must_use]
+    pub fn age_days(&self, date: Date) -> i32 {
+        time::days_between(self.planted, date)
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    #[must_use]
+    pub fn progress(&self, date: Date) -> f32 {
+        let maturity = f32::from(self.species.info().days_to_maturity.max(1));
+        (self.age_days(date) as f32 / maturity).clamp(0.0, 1.0)
+    }
+
+    #[must_use]
+    pub fn is_mature(&self, date: Date) -> bool {
+        self.age_days(date) >= i32::from(self.species.info().days_to_maturity)
+    }
+
     #[allow(clippy::cast_precision_loss)]
     #[must_use]
     pub fn growth(&self, date: Date) -> f32 {

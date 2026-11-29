@@ -1,7 +1,8 @@
 use egui::{Align, Layout, ScrollArea, Vec2};
 
+use crate::app::summary::Summary;
 use crate::app::{OpenGarden, VERSION_PERSON};
-use crate::beet::{Beet, TreeAction};
+use crate::beet::Beet;
 use crate::edit::Edit;
 use crate::species::{Category, Species};
 use crate::time;
@@ -132,28 +133,25 @@ impl OpenGarden {
                 egui::CollapsingHeader::new("Properties")
                     .default_open(true)
                     .show(ui, |ui| self.properties_ui(ui));
+                egui::CollapsingHeader::new("Summary")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        Summary::new(&self.beet, self.date).ui(ui, self.date);
+                    });
                 ui.separator();
 
-                match self.beet.tree_ui(ui, &self.selected) {
-                    Some(TreeAction::Select(id)) => {
-                        if ui.input(|i| i.modifiers.shift) {
-                            if let Some(i) = self.selected.iter().position(|s| *s == id) {
-                                self.selected.remove(i);
-                            } else {
-                                self.selected.push(id);
-                            }
-                        } else {
-                            self.selected = vec![id];
-                        }
-                    }
-                    Some(TreeAction::Delete(id)) => {
-                        let label = self.beet.plants().get(&id).map_or_else(
-                            || "Deleted plant".to_owned(),
-                            |p| format!("Deleted {} #{id}", p.name()),
-                        );
-                        self.commit(label, Edit::Remove(id));
-                    }
-                    None => {}
+                let mut action = None;
+                egui::CollapsingHeader::new(format!("Plants ({})", self.beet.plants().len()))
+                    .id_salt("plants")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        action = self
+                            .plant_list
+                            .ui(ui, &self.beet, &self.selected, self.date);
+                    });
+                if let Some(action) = action {
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    self.apply_list_action(action, shift);
                 }
             });
     }

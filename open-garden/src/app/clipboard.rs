@@ -5,6 +5,7 @@ use crate::{
     beet::Beet,
     edit::Edit,
     plant::Plant,
+    time,
 };
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -84,5 +85,9 @@ impl OpenGarden {
             "Pasted",
             plants.into_iter().map(|p| p.moved_by(delta)).collect(),
         );
+    }
+
+    pub(crate) fn shift_date(&mut self, days: i32) {
+        self.date = time::add_days(self.date, days);
     }
 }

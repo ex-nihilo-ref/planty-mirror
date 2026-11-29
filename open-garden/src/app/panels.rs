@@ -4,6 +4,7 @@ use crate::app::{OpenGarden, VERSION_PERSON};
 use crate::beet::{Beet, TreeAction};
 use crate::edit::Edit;
 use crate::species::{Category, Species};
+use crate::time;
 use crate::tool::Tool;
 
 impl OpenGarden {
@@ -114,7 +115,7 @@ impl OpenGarden {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.heading("Robot");
-                if let Some(line) = self.robot.ui(ui, &self.beet, &self.selected) {
+                if let Some(line) = self.robot.ui(ui, &self.beet, &self.selected, self.date) {
                     self.log.push(line);
                 }
             });
@@ -124,6 +125,7 @@ impl OpenGarden {
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                self.date_bar(ui);
                 egui::CollapsingHeader::new("Properties")
                     .default_open(true)
                     .show(ui, |ui| self.properties_ui(ui));
@@ -205,7 +207,7 @@ impl OpenGarden {
 
             if ui.button("Restore Demo plants").clicked() {
                 let mut demo = Beet::new(self.beet.origin(), self.beet.bounds().size());
-                demo.generate_demo_plants();
+                demo.generate_demo_plants(self.date);
                 self.commit("Restored demo garden", Edit::Replace(Box::new(demo)));
             }
             ui.separator();
@@ -215,6 +217,10 @@ impl OpenGarden {
 
     pub(crate) fn palette(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            let month = time::month(self.date);
+            ui.checkbox(&mut self.season_only, "In season")
+                .on_hover_text("Only what can be sown or planted out in the selected month");
+
             let current = self.palette_filter.map_or("All", Category::label);
             egui::ComboBox::from_id_salt("palette_filter")
                 .selected_text(current)
@@ -234,12 +240,47 @@ impl OpenGarden {
             egui::ScrollArea::horizontal().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for species in Species::ALL {
-                        if self.palette_filter.is_none_or(|c| c == species.category()) {
+                        if self.palette_filter.is_none_or(|c| c == species.category())
+                            && (!self.season_only || species.info().sow.contains(month))
+                        {
                             self.palette_tile(ui, species);
                         }
                     }
                 });
             });
         });
+    }
+
+    pub(crate) fn date_bar(&mut self, ui: &mut egui::Ui) {
+        let before = self.date;
+        ui.horizontal(|ui| {
+            if ui
+                .small_button("◀")
+                .on_hover_text("One week back")
+                .clicked()
+            {
+                self.shift_date(-7);
+            }
+            ui.add(
+                egui_extras::DatePickerButton::new(&mut self.date)
+                    .id_salt("garden_date")
+                    .calendar_week(false)
+                    .start_end_years(2020..=2040),
+            );
+            if ui
+                .small_button("▶")
+                .on_hover_text("One week ahead")
+                .clicked()
+            {
+                self.shift_date(7);
+            }
+            if ui.small_button("Today").clicked() {
+                self.date = time::today();
+            }
+        });
+        ui.toggle_value(&mut self.timelapse, "Time-lapse");
+        if self.date != before {
+            self.robot.clear(); // the route depends on how tall the plants are. Make `clear` pub(crate).
+        }
     }
 }

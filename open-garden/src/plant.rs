@@ -1,6 +1,12 @@
 use egui::{Color32, Painter, Pos2, Stroke, Vec2};
 
-use crate::{camera::Camera, species::Species, sprites};
+use crate::{
+    camera::Camera,
+    growth,
+    species::Species,
+    sprites,
+    time::{self, Date},
+};
 
 const FALLBACK: Color32 = Color32::from_rgb(90, 150, 80);
 
@@ -13,11 +19,53 @@ pub struct Plant {
     pos: Pos2,
     /// Radius of the Plant in mm
     size: f32,
+    planted: Date,
 }
 
 impl Plant {
-    pub fn new(species: Species, pos: Pos2, size: f32) -> Self {
-        Self { species, pos, size }
+    pub fn new(species: Species, pos: Pos2, size: f32, planted: Date) -> Self {
+        Self {
+            species,
+            pos,
+            size,
+            planted,
+        }
+    }
+
+    pub fn planted(&self) -> Date {
+        self.planted
+    }
+
+    #[must_use]
+    pub fn with_planted(&self, planted: Date) -> Self {
+        Self {
+            planted,
+            ..self.clone()
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    #[must_use]
+    pub fn growth(&self, date: Date) -> f32 {
+        let age = time::days_between(self.planted, date);
+        if age < 0 {
+            return 0.0;
+        }
+        let maturity = f32::from(self.species.info().days_to_maturity.max(1));
+        growth::interpolate(
+            growth::curve(self.species.category()),
+            age as f32 / maturity,
+        )
+    }
+
+    #[must_use]
+    pub fn radius_at(&self, date: Date) -> f32 {
+        self.size * self.growth(date)
+    }
+
+    #[must_use]
+    pub fn height_at(&self, date: Date) -> f32 {
+        self.species.info().height_mm * self.growth(date)
     }
 
     pub fn species(&self) -> Species {
@@ -68,7 +116,7 @@ impl Plant {
         }
     }
 
-    pub fn render(&self, painter: &egui::Painter, camera: &Camera, selected: bool) {
+    pub fn render(&self, painter: &egui::Painter, camera: &Camera, selected: bool, growth: f32) {
         let color = if selected {
             Color32::BLUE
         } else {
@@ -80,10 +128,15 @@ impl Plant {
         if !painter.clip_rect().expand(size).contains(pos) {
             return;
         }
-
-        painter.circle_stroke(pos, size, Stroke::new(1f32, color));
-        if size < 5f32 || !sprites::paint(painter, pos, size, self.species) {
-            painter.circle_filled(pos, size.max(1.5), FALLBACK);
+        if growth <= 0.0 {
+            // Not planted yet: a faint footprint only.
+            painter.circle_stroke(pos, size, Stroke::new(1.0, color.gamma_multiply(0.3)));
+            return;
+        }
+        painter.circle_stroke(pos, size, Stroke::new(1.0, color)); // footprint
+        let grown = size * growth;
+        if grown < 5.0 || !sprites::paint(painter, pos, grown, self.species) {
+            painter.circle_filled(pos, grown.max(1.5), FALLBACK);
         }
     }
 

@@ -101,6 +101,30 @@ impl OpenGarden {
 
         // Position: only meaningful for a single plant.
         if let [(id, plant)] = selected.as_slice() {
+            let mut planted = plant.planted();
+            let changed = ui
+                .horizontal(|ui| {
+                    ui.label("Planted");
+                    ui.add(
+                        egui_extras::DatePickerButton::new(&mut planted)
+                            .id_salt("planted")
+                            .calendar_week(false),
+                    )
+                    .changed()
+                })
+                .inner;
+            if changed {
+                self.commit(
+                    "Changed planting date",
+                    Edit::Insert(*id, plant.with_planted(planted)),
+                );
+            }
+            ui.weak(format!(
+                "Growth {:.0} % on {}",
+                100.0 * plant.growth(self.date),
+                self.date
+            ));
+
             let bed = self.beet.bounds();
             let mut pos = plant.pos();
             let rx = ui.add(

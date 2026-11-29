@@ -16,8 +16,13 @@ serde = { workspace = true }
 egui = "0.37.0"
 egui_extras = { version = "0.37.0", default-features = false, features = [
     "svg",
+    "datepicker",
+    "serde",
 ] }
 eframe = { version = "0.37.0", features = ["persistence"] }
+
+# TODO Upgrade when egui_extras supports it
+jiff = { version = "0.2", features = ["serde", "js"] }
 
 log = "0.4.27"
 serde_json = "1.0.154"

@@ -90,7 +90,10 @@ impl OpenGarden {
         for pos in points {
             let id = self.beet.alloc_id();
             ids.push(id);
-            edits.push(Edit::Insert(id, Plant::new(species, pos, radius)));
+            edits.push(Edit::Insert(
+                id,
+                Plant::new(species, pos, radius, self.date),
+            ));
         }
         let n = edits.len();
         self.commit(format!("Grid: {n} {}", species.name()), Edit::Batch(edits));
@@ -124,7 +127,7 @@ impl OpenGarden {
         let id = self.beet.alloc_id();
         self.commit(
             format!("Planted {}", species.name()),
-            Edit::Insert(id, Plant::new(species, pos, radius)),
+            Edit::Insert(id, Plant::new(species, pos, radius, self.date)),
         );
         self.selected = vec![id];
     }

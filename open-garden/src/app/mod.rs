@@ -8,7 +8,9 @@ mod profile;
 mod properties;
 mod robot;
 
-use egui::{Align2, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense};
+use egui::{
+    Align2, Color32, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense,
+};
 use egui::{Panel, PointerButton, Pos2, Rect, Vec2};
 use planty_protocol::{MACHINE, PlantId};
 
@@ -20,6 +22,7 @@ use crate::edit::Edit;
 use crate::history::History;
 use crate::plant::{Plant, paint_icon};
 use crate::species::{Category, Species};
+use crate::time::{self, Date, today};
 use crate::tool::{GridOptions, PlantBrush, Tool};
 
 const APP_NAME: &str = "Open Garden";
@@ -55,6 +58,14 @@ pub struct OpenGarden {
     robot: RobotPanel,
     #[serde(skip)]
     palette_filter: Option<Category>,
+
+    #[serde(skip)]
+    date: Date,
+    season_only: bool,
+    #[serde(skip)]
+    timelapse: bool,
+    #[serde(skip)]
+    timelapse_days: f32,
 }
 
 impl Default for OpenGarden {
@@ -64,7 +75,8 @@ impl Default for OpenGarden {
             Pos2::new(100f32, 100f32),
             Vec2::new(MACHINE.x_max as f32, MACHINE.y_max as f32),
         );
-        beet.generate_demo_plants();
+        let date = today();
+        beet.generate_demo_plants(date);
         Self {
             camera: Camera::default(),
             beet,
@@ -81,6 +93,10 @@ impl Default for OpenGarden {
             show_log: true,
             robot: RobotPanel::default(),
             palette_filter: None,
+            date,
+            season_only: false,
+            timelapse: false,
+            timelapse_days: 0.0,
         }
     }
 }
@@ -247,6 +263,8 @@ impl OpenGarden {
     }
 
     fn palette_tile(&mut self, ui: &mut egui::Ui, species: Species) {
+        let month = time::month(self.date);
+        let in_season = species.info().sow.contains(month);
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(72.0, 84.0), Sense::click_and_drag());
         let selected =
@@ -276,6 +294,15 @@ impl OpenGarden {
                 FontId::proportional(12.0),
                 visuals.text_color(),
             );
+            if in_season {
+                painter.circle_filled(
+                    rect.right_top() + Vec2::new(-9.0, 9.0),
+                    4.0,
+                    Color32::from_rgb(60, 160, 70),
+                );
+            } else {
+                painter.rect_filled(rect, 6.0, visuals.panel_fill.gamma_multiply(0.6)); // dim
+            }
         }
 
         let info = species.info();
@@ -286,6 +313,7 @@ impl OpenGarden {
                 info.spacing_mm, info.days_to_maturity
             ));
             ui.label(format!("{} · {}", info.sun.label(), info.water.label()));
+            info.sow.show(ui, month);
             if !info.note.is_empty() {
                 ui.weak(info.note);
             }
@@ -392,6 +420,7 @@ impl OpenGarden {
             &self.camera,
             &self.selected,
             &self.robot.path,
+            self.date,
         );
         self.robot.draw(
             &painter,
@@ -425,7 +454,7 @@ impl OpenGarden {
         for plant in plants {
             let id = self.beet.alloc_id();
             ids.push(id);
-            edits.push(Edit::Insert(id, plant));
+            edits.push(Edit::Insert(id, plant.with_planted(self.date)));
         }
         self.commit(label, Edit::Batch(edits));
         self.selected = ids;
@@ -469,6 +498,15 @@ impl eframe::App for OpenGarden {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.timelapse {
+            self.timelapse_days += ui.ctx().input(|i| i.stable_dt) * 10.0; // 10 days per second
+            let whole = self.timelapse_days.floor();
+            self.timelapse_days -= whole;
+            #[allow(clippy::cast_possible_truncation)]
+            self.shift_date(whole as i32);
+            ui.ctx().request_repaint();
+        }
+
         self.handle_clipboard(ui.ctx());
         Panel::top("top_panel").show(ui, |ui| {
             self.header(ui);

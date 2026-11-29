@@ -5,6 +5,7 @@ use egui::{
     Align2, CollapsingHeader, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Shape, Stroke,
     Vec2, vec2,
 };
+use jiff::civil::Date;
 use planty_protocol::PlantId;
 
 use crate::camera::Camera;
@@ -12,6 +13,7 @@ use crate::edit::Edit;
 use crate::grid::grid_points;
 use crate::plant::Plant;
 use crate::species::Species;
+use crate::time;
 
 #[derive(Debug)]
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -49,7 +51,7 @@ impl Beet {
         self
     }
 
-    pub fn generate_demo_plants(&mut self) {
+    pub fn generate_demo_plants(&mut self, today: Date) {
         let bed = self.bounds();
         let bands = [
             (Species::Lettuce, 600.0),
@@ -60,6 +62,8 @@ impl Beet {
         ];
         let mut y = 0.0;
         for (species, height) in bands {
+            let planted =
+                time::add_days(today, -(i32::from(species.info().days_to_maturity) * 3 / 4));
             if y + height > bed.height() {
                 break;
             }
@@ -67,7 +71,7 @@ impl Beet {
             let spacing = species.spacing();
             if let Some(points) = grid_points(area, Vec2::splat(spacing), spacing / 2.0, false) {
                 for pos in points {
-                    self.add_plant(Plant::new(species, pos, species.radius()));
+                    self.add_plant(Plant::new(species, pos, species.radius(), planted));
                 }
             }
             y += height;
@@ -145,17 +149,24 @@ impl Beet {
         camera: &Camera,
         selected: &[PlantId],
         path: &[(Pos2, Pos2)],
+        date: Date,
     ) {
         self.draw_soil(painter, camera);
-        self.draw_plants(painter, camera, selected);
+        self.draw_plants(painter, camera, selected, date);
         Self::draw_path(painter, camera, path);
         self.draw_size_hint(painter, camera);
         self.draw_hover_info(painter, response, camera);
     }
 
-    fn draw_plants(&self, painter: &egui::Painter, camera: &Camera, selected: &[PlantId]) {
+    fn draw_plants(
+        &self,
+        painter: &egui::Painter,
+        camera: &Camera,
+        selected: &[PlantId],
+        date: Date,
+    ) {
         for (id, plant) in &self.plants {
-            plant.render(painter, camera, selected.contains(id));
+            plant.render(painter, camera, selected.contains(id), plant.growth(date));
         }
     }
 
@@ -299,5 +310,14 @@ impl Beet {
 
     pub fn origin(&self) -> Pos2 {
         self.origin
+    }
+
+    #[must_use]
+    pub fn silhouettes(&self, date: Date) -> Vec<(Pos2, f32, f32)> {
+        self.plants
+            .values()
+            .filter(|p| p.growth(date) > 0.0)
+            .map(|p| (p.pos(), p.radius_at(date), p.height_at(date)))
+            .collect()
     }
 }

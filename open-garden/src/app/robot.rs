@@ -7,6 +7,7 @@ use crate::camera::Camera;
 use crate::route::{
     HOME_Z, RouteOptions, RouteStats, Timeline, optimise, tallest_along, tour_cost,
 };
+use crate::time::Date;
 
 const HEAD_RADIUS: f32 = 9.0;
 
@@ -62,14 +63,24 @@ impl RobotPanel {
         self.playback.time = 0.0;
     }
 
-    pub(crate) fn generate(&mut self, beet: &Beet, selected: &[PlantId]) -> Option<String> {
+    pub(crate) fn generate(
+        &mut self,
+        beet: &Beet,
+        selected: &[PlantId],
+        date: Date,
+    ) -> Option<String> {
         self.clear();
         let origin = beet.origin();
         let opts = self.opts;
 
         let mut stops: Vec<(PlantId, Pos2)> = selected
             .iter()
-            .filter_map(|id| beet.plants().get(id).map(|p| (*id, p.pos())))
+            .filter_map(|id| {
+                beet.plants()
+                    .get(id)
+                    .filter(|p| p.growth(date) > 0.0)
+                    .map(|p| (*id, p.pos()))
+            })
             .collect();
         if stops.is_empty() {
             return None;
@@ -98,13 +109,13 @@ impl RobotPanel {
             last = pos;
         }
 
-        self.job = self.build_job(beet, &stops);
+        self.job = self.build_job(beet, &stops, date);
         if let Err(err) = MACHINE.validate(&self.job) {
             self.clear();
             return Some(format!("Route rejected: {err}"));
         }
         self.timeline = Timeline::build(&self.job, opts);
-        self.profile = Profile::build(&self.timeline, &self.job, beet);
+        self.profile = Profile::build(&self.timeline, &self.job, beet, date);
         self.stats = Some(RouteStats {
             stops: stops.len(),
             travel_mm,
@@ -213,6 +224,7 @@ impl RobotPanel {
         ui: &mut egui::Ui,
         beet: &Beet,
         selected: &[PlantId],
+        date: Date,
     ) -> Option<String> {
         let mut string = None;
         egui::CollapsingHeader::new("Route")
@@ -260,7 +272,7 @@ impl RobotPanel {
                         .add_enabled(!selected.is_empty(), egui::Button::new("Generate"))
                         .clicked()
                     {
-                        string = self.generate(beet, selected);
+                        string = self.generate(beet, selected, date);
                     }
                     if ui
                         .add_enabled(!self.job.is_empty(), egui::Button::new("Copy commands"))
@@ -409,13 +421,9 @@ impl RobotPanel {
 
     /// Positions become bed-relative whole millimeters.
     #[allow(clippy::cast_possible_truncation)]
-    fn build_job(&self, beet: &Beet, stops: &[(PlantId, Pos2)]) -> Vec<Command> {
+    fn build_job(&self, beet: &Beet, stops: &[(PlantId, Pos2)], date: Date) -> Vec<Command> {
         let clearance = self.opts.clearance_mm;
-        let plants: Vec<(Pos2, f32, f32)> = beet
-            .plants()
-            .values()
-            .map(|p| (p.pos(), p.size(), p.species().info().height_mm))
-            .collect();
+        let plants = beet.silhouettes(date);
         // Height for a hop: tallest plant along the path plus clearance, never above the gantry.
         let travel_z = |from: Pos2, to: Pos2| {
             let tallest = tallest_along(plants.iter().copied(), from, to, clearance);
@@ -496,14 +504,14 @@ mod tests {
     use egui::{Pos2, Vec2};
     use planty_protocol::PlantId;
 
-    use crate::{app::robot::RobotPanel, beet::Beet};
+    use crate::{app::robot::RobotPanel, beet::Beet, time::today};
     #[test]
     fn demo_route_never_collides() {
         let mut beet = Beet::new(Pos2::new(100.0, 100.0), Vec2::new(1200.0, 3000.0));
-        beet.generate_demo_plants();
+        beet.generate_demo_plants(today());
         let ids: Vec<PlantId> = beet.plants().keys().copied().collect();
         let mut robot = RobotPanel::default();
-        let message = robot.generate(&beet, &ids).unwrap();
+        let message = robot.generate(&beet, &ids, today()).unwrap();
         assert!(!message.starts_with("Route rejected"), "{message}");
         assert!(robot.profile.min_clearance().unwrap() >= 0.0);
     }

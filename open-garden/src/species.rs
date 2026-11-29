@@ -1,6 +1,8 @@
 mod data;
 use data::TABLE;
 
+use crate::season::Months;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Info {
     pub species: Species,
@@ -13,6 +15,7 @@ pub struct Info {
     pub sun: Sun,
     pub water: Water,
     pub note: &'static str,
+    pub sow: Months,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,7 +191,7 @@ mod tests {
         }
     }
 
-    pub const MAX_HEIGHT_MM: f32 = 1000.0;
+    const MAX_HEIGHT_MM: f32 = 1000.0;
     #[test]
     fn data_is_sane() {
         let mut names = HashSet::new();

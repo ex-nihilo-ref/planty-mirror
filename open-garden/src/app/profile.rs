@@ -3,6 +3,7 @@ use planty_protocol::Command;
 
 use crate::beet::Beet;
 use crate::route::{HOME_Z, Timeline, tallest_along};
+use crate::time::Date;
 
 const SAMPLES: usize = 240;
 const HEIGHT: f32 = 90.0;
@@ -20,16 +21,12 @@ pub struct Profile {
 impl Profile {
     #[allow(clippy::cast_precision_loss)]
     #[must_use]
-    pub fn build(timeline: &Timeline, job: &[Command], beet: &Beet) -> Self {
+    pub fn build(timeline: &Timeline, job: &[Command], beet: &Beet, date: Date) -> Self {
         let total = timeline.total();
         if total <= 0.0 {
             return Self::default();
         }
-        let plants: Vec<(Pos2, f32, f32)> = beet
-            .plants()
-            .values()
-            .map(|p| (p.pos(), p.size(), p.species().info().height_mm))
-            .collect();
+        let plants = beet.silhouettes(date);
         let samples = (0..=SAMPLES)
             .filter_map(|i| {
                 let t = (total * i as f32 / SAMPLES as f32)

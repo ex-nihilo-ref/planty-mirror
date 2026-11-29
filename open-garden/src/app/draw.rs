@@ -75,7 +75,7 @@ impl OpenGarden {
         };
         let pos = self.camera.screen_to_world(screen);
 
-        Plant::new(species, pos, radius).render(painter, &self.camera, false);
+        Plant::new(species, pos, radius, self.date).render(painter, &self.camera, false, 1.0);
         if !self.beet.bounds().contains(pos) {
             painter.circle_stroke(
                 screen,

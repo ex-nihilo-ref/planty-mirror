@@ -83,6 +83,7 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::today;
     #[test]
     fn undo_redo_roundtrip() {
         use egui::{Pos2, Vec2};
@@ -96,7 +97,7 @@ mod tests {
         let inverse = beet
             .apply(Edit::Insert(
                 id,
-                Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.),
+                Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5., today()),
             ))
             .unwrap();
         hist.record("Test edit", inverse);
@@ -116,11 +117,11 @@ mod tests {
         use crate::plant::Plant;
         use crate::species::Species;
         let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
-        let id = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(1., 0.), 5.));
+        let id = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(1., 0.), 5., today()));
         let inv = beet
             .apply(Edit::Insert(
                 id,
-                Plant::new(Species::Lettuce, Pos2::new(2., 0.), 5.),
+                Plant::new(Species::Lettuce, Pos2::new(2., 0.), 5., today()),
             ))
             .unwrap();
         let _ = beet.apply(inv);
@@ -134,8 +135,18 @@ mod tests {
         use crate::plant::Plant;
         use crate::species::Species;
         let mut beet = Beet::new(Pos2::ZERO, Vec2::splat(1000.));
-        let a = beet.add_plant(Plant::new(Species::Lettuce, Pos2::new(10., 10.), 5.));
-        let b = beet.add_plant(Plant::new(Species::Romaine, Pos2::new(20., 20.), 5.));
+        let a = beet.add_plant(Plant::new(
+            Species::Lettuce,
+            Pos2::new(10., 10.),
+            5.,
+            today(),
+        ));
+        let b = beet.add_plant(Plant::new(
+            Species::Romaine,
+            Pos2::new(20., 20.),
+            5.,
+            today(),
+        ));
         let mut hist = History::default();
 
         let edit = Edit::Batch(vec![

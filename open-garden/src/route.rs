@@ -2,6 +2,14 @@ use egui::{Pos2, pos2};
 use planty_protocol::Command;
 
 const MAX_PASSES: usize = 30;
+pub const HOME_Z: f32 = 1000.0;
+
+/// Tool position: XY on the bed plus height above it, all in mm.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pose {
+    pub pos: Pos2,
+    pub z: f32,
+}
 
 #[derive(Clone, Debug, Copy, PartialEq)]
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -14,6 +22,8 @@ pub struct RouteOptions {
     pub z_speed: f32,
     /// Pump run time per plant in ms
     pub water_ms: u32,
+
+    pub clearance_mm: f32,
 }
 
 impl Default for RouteOptions {
@@ -24,6 +34,7 @@ impl Default for RouteOptions {
             y_speed: 50.0,
             z_speed: 50.0,
             water_ms: 2000,
+            clearance_mm: 100.0,
         }
     }
 }
@@ -42,6 +53,11 @@ impl RouteOptions {
     pub fn cost(self, a: Pos2, b: Pos2) -> f32 {
         let (x, y) = self.legs(a, b);
         x + y
+    }
+
+    #[must_use]
+    pub fn z_time(self, a: f32, b: f32) -> f32 {
+        (b - a).abs() / self.z_speed.max(1.0)
     }
 }
 
@@ -132,26 +148,28 @@ fn two_opt(opts: RouteOptions, start: Pos2, points: &[Pos2], order: &mut [usize]
 struct Step {
     start: f32,
     duration: f32,
-    from: Pos2,
-    to: Pos2,
-    x_share: f32,
+    from: Pose,
+    to: Pose,
+    legs: [f32; 3],
+}
+
+fn sweep(left: &mut f32, secs: f32, from: f32, to: f32) -> f32 {
+    let k = if secs > 0.0 {
+        (*left / secs).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    *left -= secs;
+    from + (to - from) * k
 }
 
 impl Step {
-    fn position(&self, progress: f32) -> Pos2 {
-        let corner = pos2(self.to.x, self.from.y);
-        if progress <= self.x_share {
-            let k = if self.x_share > 0.0 {
-                progress / self.x_share
-            } else {
-                1.0
-            };
-            self.from + (corner - self.from) * k
-        } else {
-            // x_share < 1 here, because progress is at most 1
-            let k = (progress - self.x_share) / (1.0 - self.x_share);
-            corner + (self.to - corner) * k
-        }
+    fn pose(&self, progress: f32) -> Pose {
+        let mut left = progress * self.duration;
+        let x = sweep(&mut left, self.legs[0], self.from.pos.x, self.to.pos.x);
+        let y = sweep(&mut left, self.legs[1], self.from.pos.y, self.to.pos.y);
+        let z = sweep(&mut left, self.legs[2], self.from.z, self.to.z);
+        Pose { pos: pos2(x, y), z }
     }
 }
 
@@ -167,23 +185,26 @@ impl Timeline {
     #[allow(clippy::cast_precision_loss)]
     #[must_use]
     pub fn build(commands: &[Command], opts: RouteOptions) -> Self {
+        let home = Pose {
+            pos: Pos2::ZERO,
+            z: HOME_Z,
+        };
         let mut steps = Vec::with_capacity(commands.len());
-        let (mut at, mut t) = (Pos2::ZERO, 0.0_f32); // the robot starts at home
+        let (mut at, mut t) = (home, 0.0_f32); // the robot starts at home
         for command in commands {
-            let (to, duration) = match command {
-                Command::Home => (Pos2::ZERO, opts.cost(at, Pos2::ZERO)),
-                Command::MoveTo(p) => {
-                    let to = pos2(p.x as f32, p.y as f32);
-                    (to, opts.cost(at, to))
-                }
-                Command::Water(w) => (at, w.duration_ms as f32 / 1000.0),
-            };
+            let mut to = at;
+            match command {
+                Command::Home => to = home,
+                Command::MoveTo(p) => to.pos = pos2(p.x as f32, p.y as f32),
+                Command::MoveZ(z) => to.z = *z as f32,
+                Command::Water(_) => {}
+            }
 
-            let (x_time, y_time) = opts.legs(at, to);
-            let x_share = if x_time + y_time > 0.0 {
-                x_time / (x_time + y_time)
-            } else {
-                1.0
+            let (x, y) = opts.legs(at.pos, to.pos);
+            let legs = [x, y, opts.z_time(at.z, to.z)];
+            let duration = match command {
+                Command::Water(w) => w.duration_ms as f32 / 1000.0,
+                _ => legs.iter().sum(),
             };
 
             steps.push(Step {
@@ -191,7 +212,7 @@ impl Timeline {
                 duration,
                 from: at,
                 to,
-                x_share,
+                legs,
             });
             t += duration;
             at = to;
@@ -210,7 +231,7 @@ impl Timeline {
     }
 
     #[must_use]
-    pub fn at(&self, t: f32) -> Option<(usize, Pos2)> {
+    pub fn at(&self, t: f32) -> Option<(usize, Pose)> {
         let last = self.steps.len().checked_sub(1)?;
         let t = t.clamp(0.0, self.total);
         let index = self
@@ -224,7 +245,7 @@ impl Timeline {
         } else {
             1.0
         };
-        Some((index, step.position(progress)))
+        Some((index, step.pose(progress)))
     }
 }
 
@@ -295,19 +316,19 @@ mod tests {
             }),
             Command::Home,
         ];
-        let timeline = Timeline::build(&commands, flat(), 50.0);
+        let timeline = Timeline::build(&commands, flat());
         assert!((timeline.total() - 6.0).abs() < 1e-3); // 2 s there, 2 s water, 2 s back
 
-        let (index, pos) = timeline.at(1.0).unwrap();
+        let (index, pose) = timeline.at(1.0).unwrap();
         assert_eq!(index, 1);
-        assert!((pos.x - 50.0).abs() < 1e-3);
+        assert!((pose.pos.x - 50.0).abs() < 1e-3);
         assert_eq!(timeline.at(3.0).unwrap().0, 2);
     }
 
     #[test]
     fn timeline_moves_x_then_y() {
         let commands = [Command::MoveTo(Point { x: 100, y: 100 })];
-        let timeline = Timeline::build(&commands, flat(), 50.0); // 200 mm / 50 = 4 s, 2 s per leg
+        let timeline = Timeline::build(&commands, flat()); // 200 mm / 50 = 4 s, 2 s per leg
 
         let (_, p) = timeline.at(1.0).unwrap(); // halfway along X
         assert!((p.x - 50.0).abs() < 1e-3 && p.y.abs() < 1e-3);
@@ -317,5 +338,16 @@ mod tests {
 
         let (_, p) = timeline.at(3.0).unwrap(); // halfway along Y
         assert!((p.x - 100.0).abs() < 1e-3 && (p.y - 50.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn timeline_lowers_the_tool() {
+        let top = HOME_Z as i32;
+        let commands = [Command::MoveZ(top - 100), Command::MoveZ(top)];
+        let timeline = Timeline::build(&commands, flat()); // 100 mm at 50 mm/s = 2 s each
+        assert!((timeline.total() - 4.0).abs() < 1e-3);
+        let (index, pose) = timeline.at(1.0).unwrap();
+        assert_eq!(index, 0);
+        assert!((pose.z - (HOME_Z - 50.0)).abs() < 1e-3);
     }
 }

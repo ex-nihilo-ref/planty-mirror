@@ -55,7 +55,7 @@ impl Beet {
             (Species::Lettuce, 600.0),
             (Species::Carrot, 240.0),
             (Species::Basil, 500.0),
-            (Species::Tomato, 1200.0),
+            (Species::Spinach, 1200.0),
             (Species::Marigold, 400.0),
         ];
         let mut y = 0.0;

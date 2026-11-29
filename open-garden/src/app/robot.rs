@@ -1,9 +1,9 @@
-use egui::{Color32, Pos2, ScrollArea, Stroke};
+use egui::{Color32, Pos2, ScrollArea, Stroke, Vec2};
 use planty_protocol::{Command, PlantId, Point, Watering};
 
 use crate::beet::Beet;
 use crate::camera::Camera;
-use crate::route::{RouteOptions, RouteStats, Timeline, optimise, tour_cost};
+use crate::route::{HOME_Z, RouteOptions, RouteStats, Timeline, optimise, tour_cost};
 
 #[derive(Clone, Copy, Debug)]
 struct Playback {
@@ -123,11 +123,23 @@ impl RobotPanel {
 
     #[allow(clippy::cast_possible_truncation)]
     pub fn draw(&self, painter: &egui::Painter, camera: &Camera, beet: &Beet, time: f64) {
-        let Some((index, rel)) = self.timeline.at(self.playback.time) else {
+        let Some((index, pose)) = self.timeline.at(self.playback.time) else {
             return;
         };
+        let head = camera.world_to_screen(beet.origin() + pose.pos.to_vec2());
+        let lift = (pose.z / HOME_Z).clamp(0.0, 1.0); // 0 = at the soil, 1 = fully raised
+
+        // Drop shadow
+        painter.circle_filled(
+            head + Vec2::new(10.0, 10.0) * lift,
+            6.0,
+            Color32::from_black_alpha(70),
+        );
+        let r = 6.0 + 4.0 * lift; // closer to the viewer when higher
+        painter.circle_filled(head, r, Color32::from_rgb(240, 140, 20));
+        painter.circle_stroke(head, r, Stroke::new(1.5, Color32::BLACK));
+
         let scale = camera.scale;
-        let head = camera.world_to_screen(beet.origin() + rel.to_vec2());
 
         // Plants that have been watered already get a blue ring.
         for command in self.job.iter().take(index) {
@@ -190,6 +202,14 @@ impl RobotPanel {
                             .range(1.0..=1000.0),
                     );
                 }
+
+                ui.add(
+    egui::DragValue::new(&mut self.opts.clearance_mm)
+        .prefix("Z clearance ")
+        .suffix(" mm")
+        .range(0.0..=500.0),
+)
+.on_hover_text("Nozzle height above the plant top; also the travel margin above the tallest plant");
 
                 ui.add(
                     egui::DragValue::new(&mut self.opts.water_ms)
@@ -267,6 +287,15 @@ impl RobotPanel {
                                 .range(1.0..=200.0)
                                 .speed(0.5),
                         );
+                        let z = self
+                            .timeline
+                            .at(self.playback.time)
+                            .map_or(0.0, |(_, p)| p.z);
+                        ui.label(format!(
+                            "{} / {}   Z {z:.0} mm",
+                            format_duration(self.playback.time),
+                            format_duration(total)
+                        ));
                     });
                     let slider = ui.add(
                         egui::Slider::new(&mut self.playback.time, 0.0..=total.max(0.1))
@@ -333,8 +362,18 @@ impl RobotPanel {
     /// Positions become bed-relative whole millimeters.
     #[allow(clippy::cast_possible_truncation)]
     fn build_job(&self, beet: &Beet, stops: &[(PlantId, Pos2)]) -> Vec<Command> {
-        let mut job = Vec::with_capacity(stops.len() * 2 + 2);
+        let clearance = self.opts.clearance_mm;
+        // Travel above the tallest plant of the whole bed, not just the selected ones.
+        let tallest = beet
+            .plants()
+            .values()
+            .map(|p| p.species().info().height_mm)
+            .fold(0.0, f32::max);
+        let travel_z = (tallest + clearance).round() as i32;
+
+        let mut job = Vec::with_capacity(stops.len() * 4 + 3);
         job.push(Command::Home);
+        job.push(Command::MoveZ(travel_z));
         for (id, pos) in stops {
             let rel = *pos - beet.origin();
             job.push(Command::MoveTo(Point {
@@ -342,17 +381,19 @@ impl RobotPanel {
                 y: rel.y.round() as i32,
             }));
 
-            let factor = beet
-                .plants()
-                .get(id)
-                .map_or(1.0, |p| p.species().water().factor());
-            #[allow(clippy::cast_precision_loss)]
-            #[allow(clippy::cast_sign_loss)]
+            let (factor, height) = beet.plants().get(id).map_or((1.0, 0.0), |p| {
+                let species = p.species();
+                (species.water().factor(), species.info().height_mm)
+            });
+            job.push(Command::MoveZ((height + clearance).round() as i32));
+
+            #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
             let duration_ms = (self.opts.water_ms as f32 * factor).round() as u32;
             job.push(Command::Water(Watering {
                 plant: *id,
                 duration_ms,
             }));
+            job.push(Command::MoveZ(travel_z));
         }
         job.push(Command::Home);
         job
@@ -388,5 +429,6 @@ fn describe(command: &Command) -> String {
         Command::Home => "Home".to_owned(),
         Command::MoveTo(p) => format!("Move to x={} y={}", p.x, p.y),
         Command::Water(w) => format!("Water plant {} for {} ms", w.plant, w.duration_ms),
+        Command::MoveZ(z) => format!("Move Z to {z} mm"),
     }
 }

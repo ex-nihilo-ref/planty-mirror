@@ -48,6 +48,8 @@ pub enum Command {
     Home,
     /// Drive to a position on the bed.
     MoveTo(Point),
+    /// Move the tool to a height in mm above the bed (0 = soil).
+    MoveZ(i32),
     /// Run the pump at the current position.
     Water(Watering),
 }
@@ -88,6 +90,7 @@ mod tests {
                 plant: PlantId::ZERO.next().unwrap(),
                 duration_ms: 2000,
             }),
+            Command::MoveZ(350),
         ];
         for command in commands {
             let n = encode(&command, &mut buf).unwrap();
@@ -95,5 +98,7 @@ mod tests {
         }
         let n = encode(&commands[1], &mut buf).unwrap();
         assert_eq!(&buf[..n], br#"{"MoveTo":{"x":250,"y":-3}}"#);
+        let n = encode(&commands[3], &mut buf).unwrap();
+        assert_eq!(&buf[..n], br#"{"MoveZ":350}"#);
     }
 }

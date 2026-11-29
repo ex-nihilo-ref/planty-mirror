@@ -1,4 +1,8 @@
 #![no_std]
+mod limits;
+
+pub use limits::{Limits, MACHINE, ValidationError, Validator, Violation};
+
 extern crate alloc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

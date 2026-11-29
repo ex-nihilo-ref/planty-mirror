@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 planty-protocol = {path = "../protocol/"}
+planty-motion = {path = "../motion/"}
 
 esp-alloc = { version = "0.11.0", features = ["esp32s31"] }
 esp-backtrace = { version = "0.20.0", features = [

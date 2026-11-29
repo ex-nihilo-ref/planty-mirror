@@ -1,8 +1,6 @@
 mod data;
 use data::TABLE;
 
-pub const MAX_HEIGHT_MM: f32 = 1000.0;
-
 #[derive(Clone, Copy, Debug)]
 pub struct Info {
     pub species: Species,
@@ -172,11 +170,6 @@ impl Species {
     }
 
     #[must_use]
-    pub fn sun(self) -> Sun {
-        self.info().sun
-    }
-
-    #[must_use]
     pub fn water(self) -> Water {
         self.info().water
     }
@@ -195,6 +188,7 @@ mod tests {
         }
     }
 
+    pub const MAX_HEIGHT_MM: f32 = 1000.0;
     #[test]
     fn data_is_sane() {
         let mut names = HashSet::new();

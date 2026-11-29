@@ -4,12 +4,13 @@ mod draw;
 mod gesture;
 mod overlay;
 mod panels;
+mod profile;
 mod properties;
 mod robot;
 
 use egui::{Align2, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense};
 use egui::{Panel, PointerButton, Pos2, Rect, Vec2};
-use planty_protocol::PlantId;
+use planty_protocol::{MACHINE, PlantId};
 
 use crate::activity::{ActivityLog, n_plants};
 use crate::app::{gesture::Gesture, properties::PropField, robot::RobotPanel};
@@ -58,7 +59,11 @@ pub struct OpenGarden {
 
 impl Default for OpenGarden {
     fn default() -> Self {
-        let mut beet = Beet::new(Pos2::new(100f32, 100f32), Vec2::new(1200f32, 3000f32));
+        #[allow(clippy::cast_precision_loss)]
+        let mut beet = Beet::new(
+            Pos2::new(100f32, 100f32),
+            Vec2::new(MACHINE.x_max as f32, MACHINE.y_max as f32),
+        );
         beet.generate_demo_plants();
         Self {
             camera: Camera::default(),
@@ -496,6 +501,7 @@ mod tests {
     use egui::vec2;
 
     use super::*;
+    use crate::app::actions::clamp_shift;
 
     #[test]
     fn clamp_shift_keeps_plants_in_bed() {

@@ -1,9 +1,11 @@
 use egui::{Pos2, Rect, pos2};
 use planty_motion::{travel_position, travel_time};
-use planty_protocol::Command;
+use planty_protocol::{Command, MACHINE};
 
 const MAX_PASSES: usize = 30;
-pub const HOME_Z: f32 = 1000.0;
+
+#[allow(clippy::cast_precision_loss)]
+pub const HOME_Z: f32 = MACHINE.z_max as f32;
 
 #[derive(Clone, Copy, Debug)]
 struct Leg {
@@ -178,8 +180,6 @@ fn two_opt(opts: RouteOptions, start: Pos2, points: &[Pos2], order: &mut [usize]
 struct Step {
     start: f32,
     duration: f32,
-    from: Pose,
-    to: Pose,
     legs: [Leg; 3],
 }
 
@@ -189,16 +189,6 @@ impl Step {
         let [x, y, z] = self.legs.map(|leg| leg.at(&mut left));
         Pose { pos: pos2(x, y), z }
     }
-}
-
-fn sweep(left: &mut f32, secs: f32, from: f32, to: f32) -> f32 {
-    let k = if secs > 0.0 {
-        (*left / secs).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    *left -= secs;
-    from + (to - from) * k
 }
 
 /// When the robot is where while executing a command list.
@@ -241,8 +231,6 @@ impl Timeline {
             steps.push(Step {
                 start: t,
                 duration,
-                from: at,
-                to,
                 legs,
             });
             t += duration;
@@ -259,6 +247,13 @@ impl Timeline {
     #[must_use]
     pub fn start_of(&self, index: usize) -> f32 {
         self.steps.get(index).map_or(self.total, |s| s.start)
+    }
+
+    #[must_use]
+    pub fn span(&self, index: usize) -> Option<(f32, f32)> {
+        self.steps
+            .get(index)
+            .map(|s| (s.start, s.start + s.duration))
     }
 
     #[must_use]
@@ -382,13 +377,13 @@ mod tests {
         let timeline = Timeline::build(&commands, flat()); // 200 mm / 50 = 4 s, 2 s per leg
 
         let (_, p) = timeline.at(1.0).unwrap(); // halfway along X
-        assert!((p.x - 50.0).abs() < 1e-3 && p.y.abs() < 1e-3);
+        assert!((p.pos.x - 50.0).abs() < 1e-3 && p.pos.y.abs() < 1e-3);
 
         let (_, p) = timeline.at(2.0).unwrap(); // at the corner
-        assert!((p.x - 100.0).abs() < 1e-3 && p.y.abs() < 1e-3);
+        assert!((p.pos.x - 100.0).abs() < 1e-3 && p.pos.y.abs() < 1e-3);
 
         let (_, p) = timeline.at(3.0).unwrap(); // halfway along Y
-        assert!((p.x - 100.0).abs() < 1e-3 && (p.y - 50.0).abs() < 1e-3);
+        assert!((p.pos.x - 100.0).abs() < 1e-3 && (p.pos.y - 50.0).abs() < 1e-3);
     }
 
     #[test]

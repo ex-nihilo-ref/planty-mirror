@@ -1,6 +1,7 @@
 use egui::{Color32, Pos2, ScrollArea, Stroke, Vec2};
-use planty_protocol::{Command, PlantId, Point, Watering};
+use planty_protocol::{Command, MACHINE, PlantId, Point, Watering};
 
+use crate::app::profile::Profile;
 use crate::beet::Beet;
 use crate::camera::Camera;
 use crate::route::{
@@ -45,12 +46,15 @@ pub struct RobotPanel {
     generated_with: Option<RouteOptions>,
     #[serde(skip)]
     playback: Playback,
+    #[serde(skip)]
+    profile: Profile,
 }
 
 impl RobotPanel {
     pub(crate) fn clear(&mut self) {
         self.path.clear();
         self.job.clear();
+        self.profile = Profile::default();
         self.timeline = Timeline::default();
         self.stats = None;
         self.generated_with = None;
@@ -95,7 +99,12 @@ impl RobotPanel {
         }
 
         self.job = self.build_job(beet, &stops);
+        if let Err(err) = MACHINE.validate(&self.job) {
+            self.clear();
+            return Some(format!("Route rejected: {err}"));
+        }
         self.timeline = Timeline::build(&self.job, opts);
+        self.profile = Profile::build(&self.timeline, &self.job, beet);
         self.stats = Some(RouteStats {
             stops: stops.len(),
             travel_mm,
@@ -233,12 +242,11 @@ impl RobotPanel {
                 );
 
                 ui.add(
-    egui::DragValue::new(&mut self.opts.clearance_mm)
-        .prefix("Z clearance ")
-        .suffix(" mm")
-        .range(0.0..=500.0),
-)
-.on_hover_text("Nozzle height above the plant top; also the travel margin above the tallest plant");
+                    egui::DragValue::new(&mut self.opts.clearance_mm)
+                    .prefix("Z clearance ") 
+                    .suffix(" mm") 
+                    .range(0.0..=500.0))
+                .on_hover_text("Nozzle height above the plant top; also the travel margin above the tallest plant");
 
                 ui.add(
                     egui::DragValue::new(&mut self.opts.water_ms)
@@ -321,9 +329,7 @@ impl RobotPanel {
                             .at(self.playback.time)
                             .map_or(0.0, |(_, p)| p.z);
                         ui.label(format!(
-                            "{} / {}   Z {z:.0} mm",
-                            format_duration(self.playback.time),
-                            format_duration(total)
+                            "Z {z:.0} mm",
                         ));
                     });
                     let slider = ui.add(
@@ -338,6 +344,19 @@ impl RobotPanel {
                         format_duration(self.playback.time),
                         format_duration(total)
                     ));
+                    if let Some(t) = self.profile.show(ui, self.playback.time) {
+                        self.playback.time = t;
+                        self.playback.playing = false;
+                    }
+                    match self.profile.min_clearance() {
+                        Some(c) if c < 0.0 => {
+                            ui.colored_label(Color32::RED, format!("Head hits a plant ({:.0} mm too low)", -c));
+                        }
+                        Some(c) => {
+                            ui.small(format!("Minimum clearance {c:.0} mm"));
+                        }
+                        None => {}
+                    }
                 }
             });
 
@@ -416,10 +435,11 @@ impl RobotPanel {
                 y: rel.y.round() as i32,
             }));
 
-            let (factor, height) = beet.plants().get(id).map_or((1.0, 0.0), |p| {
-                let species = p.species();
-                (species.water().factor(), species.info().height_mm)
-            });
+            let factor = beet
+                .plants()
+                .get(id)
+                .map_or(1.0, |p| p.species().water().factor());
+            let height = tallest_along(plants.iter().copied(), *pos, *pos, 0.0);
             job.push(Command::MoveZ((height + clearance).round() as i32));
 
             #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
@@ -468,5 +488,23 @@ fn describe(command: &Command) -> String {
         Command::MoveTo(p) => format!("Move to x={} y={}", p.x, p.y),
         Command::Water(w) => format!("Water plant {} for {} ms", w.plant, w.duration_ms),
         Command::MoveZ(z) => format!("Move Z to {z} mm"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Pos2, Vec2};
+    use planty_protocol::PlantId;
+
+    use crate::{app::robot::RobotPanel, beet::Beet};
+    #[test]
+    fn demo_route_never_collides() {
+        let mut beet = Beet::new(Pos2::new(100.0, 100.0), Vec2::new(1200.0, 3000.0));
+        beet.generate_demo_plants();
+        let ids: Vec<PlantId> = beet.plants().keys().copied().collect();
+        let mut robot = RobotPanel::default();
+        let message = robot.generate(&beet, &ids).unwrap();
+        assert!(!message.starts_with("Route rejected"), "{message}");
+        assert!(robot.profile.min_clearance().unwrap() >= 0.0);
     }
 }

@@ -83,6 +83,7 @@ impl OpenGarden {
                 ui.separator();
                 ui.checkbox(&mut self.show_garden_panel, "Garden panel");
                 ui.checkbox(&mut self.show_robot_panel, "Robot panel");
+                ui.checkbox(&mut self.show_grid, "Grid");
             });
             ui.add_space(16.0);
 
@@ -162,6 +163,9 @@ impl OpenGarden {
             for tool in Tool::ALL {
                 ui.selectable_value(&mut self.tool, tool, tool.label());
             }
+            ui.separator();
+            ui.checkbox(&mut self.snap, "Snap")
+                .on_hover_text("Snap placing and moving to the grid lines");
 
             ui.separator();
             if matches!(self.tool, Tool::Plant | Tool::Grid) {

@@ -3,7 +3,7 @@ use egui::{Align2, Color32, DragAndDrop, FontId, Pos2, Rect, Stroke};
 use crate::{
     OpenGarden,
     app::gesture::Gesture,
-    plant::{Marks, Plant},
+    plant::{Marks, Plant, stroke_inside},
     species::Species,
     theme::Theme,
     tool::Tool,
@@ -81,7 +81,7 @@ impl OpenGarden {
         else {
             return;
         };
-        let pos = self.camera.screen_to_world(screen);
+        let pos = self.snapped(self.camera.screen_to_world(screen));
 
         Plant::new(species, pos, radius, self.date).render(
             painter,
@@ -91,8 +91,9 @@ impl OpenGarden {
             theme,
         );
         if !self.beet.bounds().contains(pos) {
-            painter.circle_stroke(
-                screen,
+            stroke_inside(
+                painter,
+                self.camera.world_to_screen(pos),
                 radius * self.camera.scale,
                 Stroke::new(2.0, Color32::RED),
             );
@@ -128,7 +129,7 @@ impl OpenGarden {
                     let centre = self.camera.world_to_screen(plant.pos() + delta);
                     let radius = plant.size() * self.camera.scale;
                     painter.circle_filled(centre, radius, tint.gamma_multiply(0.25));
-                    painter.circle_stroke(centre, radius, Stroke::new(1.0, tint));
+                    stroke_inside(painter, centre, radius, Stroke::new(1.0, tint));
                 }
             }
             Gesture::Grid { rect, .. } => self.draw_grid_preview(painter, rect),
@@ -162,7 +163,7 @@ impl OpenGarden {
             for p in points {
                 let c = self.camera.world_to_screen(*p);
                 painter.circle_filled(c, r, color.gamma_multiply(0.3));
-                painter.circle_stroke(c, r, Stroke::new(1.0, color));
+                stroke_inside(painter, c, r, Stroke::new(1.0, color));
             }
             format!("{} x {}", self.brush.species.name(), points.len())
         } else {

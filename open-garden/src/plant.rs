@@ -154,11 +154,12 @@ impl Plant {
 
         if growth <= 0.0 {
             // Not planted yet: a faint footprint only.
-            painter.circle_stroke(pos, size, Stroke::new(width, color.gamma_multiply(0.3)));
+            let faint = Stroke::new(width, color.gamma_multiply(0.3));
+            stroke_inside(painter, pos, size, faint);
             return;
         }
-        painter.circle_stroke(pos, size, Stroke::new(width, color)); // footprint
-        let grown = size * growth;
+        stroke_inside(painter, pos, size, Stroke::new(width, color)); // footprint
+        let grown = (size - width) * growth;
         if grown < 5.0 || !sprites::paint(painter, pos, grown, self.species) {
             painter.circle_filled(pos, grown.max(1.5), FALLBACK);
         }
@@ -173,4 +174,8 @@ pub fn paint_icon(painter: &Painter, pos: Pos2, radius: f32, species: Species) {
     if !sprites::paint(painter, pos, radius, species) {
         painter.circle_filled(pos, radius, FALLBACK);
     }
+}
+
+pub fn stroke_inside(painter: &egui::Painter, centre: Pos2, radius: f32, stroke: Stroke) {
+    painter.circle_stroke(centre, (radius - stroke.width / 2.0).max(0.5), stroke);
 }

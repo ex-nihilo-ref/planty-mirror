@@ -115,7 +115,7 @@ impl Beet {
         id
     }
 
-    fn draw_soil(&self, painter: &egui::Painter, camera: &Camera) {
+    pub(crate) fn draw_soil(&self, painter: &egui::Painter, camera: &Camera) {
         painter.rect(
             Rect::from_min_size(
                 camera.world_to_screen(self.origin),
@@ -155,7 +155,6 @@ impl Beet {
         date: Date,
         theme: &Theme,
     ) {
-        self.draw_soil(painter, camera);
         self.draw_plants(painter, camera, selected, date, theme);
         self.draw_size_hint(painter, camera, theme);
         self.draw_hover_info(painter, response, camera, theme);

@@ -9,6 +9,7 @@ mod history;
 mod overlap;
 mod plant;
 mod route;
+mod ruler;
 mod season;
 mod species;
 mod sprites;

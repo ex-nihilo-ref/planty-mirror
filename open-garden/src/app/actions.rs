@@ -2,7 +2,7 @@ use egui::{Pos2, Rect, Vec2};
 
 use crate::{
     OpenGarden, activity::n_plants, app::properties::PropField, edit::Edit, grid::grid_points,
-    plant::Plant, species::Species,
+    plant::Plant, ruler, species::Species,
 };
 
 impl OpenGarden {
@@ -146,6 +146,27 @@ impl OpenGarden {
             .filter_map(|id| self.beet.plants().get(id))
             .map(Plant::pos);
         clamp_shift(self.beet.bounds(), positions, delta)
+    }
+
+    /// Applies grid snapping if it is switched on.
+    pub(crate) fn snapped(&self, pos: Pos2) -> Pos2 {
+        if self.snap {
+            ruler::snap(pos, self.beet.origin(), ruler::grid_step(&self.camera))
+        } else {
+            pos
+        }
+    }
+
+    /// Snaps a drag so that the grabbed plant lands on the grid and the others keep their offset.
+    pub(crate) fn snapped_delta(&self, anchor: Pos2, delta: Vec2) -> Vec2 {
+        let reference = self
+            .plant_at(anchor)
+            .or_else(|| self.selected.first().copied())
+            .and_then(|id| self.beet.plants().get(&id));
+        let Some(plant) = reference else {
+            return delta;
+        };
+        self.snapped(plant.pos() + delta) - plant.pos()
     }
 }
 

@@ -4,6 +4,7 @@ use planty_protocol::{Command, MACHINE, PlantId, Point, Watering};
 use crate::app::profile::Profile;
 use crate::beet::Beet;
 use crate::camera::Camera;
+use crate::plant::stroke_inside;
 use crate::route::{
     HOME_Z, RouteOptions, RouteStats, Timeline, optimise, tallest_along, tour_cost,
 };
@@ -224,7 +225,6 @@ impl RobotPanel {
         }
     }
 
-    /// A numbered badge for every watering stop. Stops that are done get a blue ring.
     fn draw_stops(&self, painter: &egui::Painter, camera: &Camera, beet: &Beet, index: usize) {
         let blue = Color32::from_rgb(40, 120, 220);
         let mut number = 0;
@@ -240,7 +240,7 @@ impl RobotPanel {
             let radius = plant.size() * camera.scale;
 
             if i < index {
-                painter.circle_stroke(pos, radius + 2.0, Stroke::new(2.0, blue));
+                stroke_inside(painter, pos, radius, Stroke::new(2.0, blue));
             }
             if radius >= 5.0 {
                 let badge = pos + Vec2::new(radius, -radius) * 0.7;

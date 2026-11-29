@@ -21,6 +21,7 @@ use crate::camera::Camera;
 use crate::edit::Edit;
 use crate::history::History;
 use crate::plant::{Plant, paint_icon};
+use crate::ruler;
 use crate::species::{Category, Species};
 use crate::theme::Theme;
 use crate::time::{self, Date, today};
@@ -31,6 +32,7 @@ const VERSION_PERSON: &str = "Arthur Fallowfield";
 
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct OpenGarden {
     camera: Camera,
     beet: Beet,
@@ -70,6 +72,8 @@ pub struct OpenGarden {
 
     show_garden_panel: bool,
     show_robot_panel: bool,
+    show_grid: bool,
+    snap: bool,
 }
 
 impl Default for OpenGarden {
@@ -103,6 +107,8 @@ impl Default for OpenGarden {
             timelapse_days: 0.0,
             show_garden_panel: true,
             show_robot_panel: true,
+            show_grid: true,
+            snap: true,
         }
     }
 }
@@ -121,11 +127,11 @@ impl OpenGarden {
     fn grid_input(&mut self, response: &egui::Response) {
         let pointer = response
             .interact_pointer_pos()
-            .map(|p| self.camera.screen_to_world(p));
+            .map(|p| self.snapped(self.camera.screen_to_world(p)));
         let press = response
             .ctx
             .input(|i| i.pointer.press_origin())
-            .map(|p| self.camera.screen_to_world(p));
+            .map(|p| self.snapped(self.camera.screen_to_world(p)));
 
         if response.drag_started_by(PointerButton::Primary)
             && let Some(anchor) = press
@@ -203,7 +209,7 @@ impl OpenGarden {
                 },
                 Gesture::Move { anchor, .. } => Gesture::Move {
                     anchor,
-                    delta: self.clamp_delta(now - anchor),
+                    delta: self.clamp_delta(self.snapped_delta(anchor, now - anchor)),
                     copy,
                 },
                 other @ (Gesture::Grid { .. } | Gesture::None) => other,
@@ -263,7 +269,7 @@ impl OpenGarden {
         if response.clicked()
             && let Some(screen) = response.interact_pointer_pos()
         {
-            let pos = self.camera.screen_to_world(screen);
+            let pos = self.snapped(self.camera.screen_to_world(screen));
             self.place_plant(self.brush.species, self.brush.radius, pos);
         }
     }
@@ -397,7 +403,7 @@ impl OpenGarden {
             return;
         }
         if let Some(screen) = ctx.pointer_latest_pos() {
-            let pos = self.camera.screen_to_world(screen);
+            let pos = self.snapped(self.camera.screen_to_world(screen));
             self.place_plant(species, species.radius(), pos);
         }
     }
@@ -427,6 +433,12 @@ impl OpenGarden {
         self.draw_origin(&painter, &response);
         self.handle_input(&response, primary_pans);
         self.handle_drop(&response);
+
+        let theme = Theme::new(ui.visuals());
+        self.beet.draw_soil(&painter, &self.camera);
+        if self.show_grid {
+            ruler::draw_grid(&painter, &self.camera, self.beet.bounds(), &theme);
+        }
         self.beet.draw(
             &painter,
             &response,
@@ -444,6 +456,7 @@ impl OpenGarden {
         );
         self.draw_brush_preview(&painter, &response, primary_pans, &theme);
         self.draw_gesture(&painter);
+        ruler::draw_scale_bar(&painter, &self.camera, &theme);
         self.draw_cursor(&painter);
         self.draw_viewport_border(&painter, &response);
         self.draw_log_overlay(ui.ctx(), response.rect);

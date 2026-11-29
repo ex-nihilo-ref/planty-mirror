@@ -1,4 +1,4 @@
-use egui::{Color32, Pos2, ScrollArea, Stroke, Vec2};
+use egui::{Align2, Color32, FontId, Pos2, ScrollArea, Shape, Stroke, Vec2};
 use planty_protocol::{Command, MACHINE, PlantId, Point, Watering};
 
 use crate::app::profile::Profile;
@@ -7,6 +7,7 @@ use crate::camera::Camera;
 use crate::route::{
     HOME_Z, RouteOptions, RouteStats, Timeline, optimise, tallest_along, tour_cost,
 };
+use crate::theme::Theme;
 use crate::time::Date;
 
 const HEAD_RADIUS: f32 = 9.0;
@@ -131,6 +132,19 @@ impl RobotPanel {
         ))
     }
 
+    fn step_command(&mut self, delta: isize) {
+        let current = self.timeline.at(self.playback.time).map_or(0, |(i, _)| i);
+        let last = self.job.len().saturating_sub(1);
+        let start = self.timeline.start_of(current);
+        let target = if delta < 0 && self.playback.time > start + 1e-3 {
+            current
+        } else {
+            current.saturating_add_signed(delta).min(last)
+        };
+        self.playback.time = self.timeline.start_of(target);
+        self.playback.playing = false;
+    }
+
     pub(crate) fn advance(&mut self, ctx: &egui::Context) {
         if !self.playback.playing {
             return;
@@ -146,37 +160,23 @@ impl RobotPanel {
     }
 
     #[allow(clippy::cast_possible_truncation)]
-    pub fn draw(&self, painter: &egui::Painter, camera: &Camera, beet: &Beet, time: f64) {
+    pub fn draw(
+        &self,
+        painter: &egui::Painter,
+        camera: &Camera,
+        beet: &Beet,
+        time: f64,
+        theme: &Theme,
+    ) {
+        self.draw_path(painter, camera, theme);
         let Some((index, pose)) = self.timeline.at(self.playback.time) else {
             return;
         };
+        self.draw_stops(painter, camera, beet, index);
+
         let head = camera.world_to_screen(beet.origin() + pose.pos.to_vec2());
         let lift = (pose.z / HOME_Z).clamp(0.0, 1.0); // 0 = at the soil, 1 = fully raised
-
-        // Drop shadow
-        painter.circle_filled(
-            head + Vec2::new(10.0, 10.0) * lift,
-            6.0,
-            Color32::from_black_alpha(70),
-        );
-        let r = 6.0 + 4.0 * lift; // closer to the viewer when higher
-        painter.circle_filled(head, r, Color32::from_rgb(240, 140, 20));
-        painter.circle_stroke(head, r, Stroke::new(1.5, Color32::BLACK));
-
-        let scale = camera.scale;
-
-        // Plants that have been watered already get a blue ring.
-        for command in self.job.iter().take(index) {
-            if let Command::Water(w) = command
-                && let Some(plant) = beet.plants().get(&w.plant)
-            {
-                painter.circle_stroke(
-                    camera.world_to_screen(plant.pos()),
-                    plant.size() * scale + 2.0,
-                    Stroke::new(2.0, Color32::from_rgb(40, 120, 220)),
-                );
-            }
-        }
+        let radius = (HEAD_RADIUS * camera.scale).max(6.0); // never smaller than a visible dot
 
         // Gantry beams across the bed.
         let bed = beet.bounds();
@@ -188,10 +188,10 @@ impl RobotPanel {
         painter.hline(a.x..=b.x, head.y, beam);
         painter.vline(head.x, a.y..=b.y, beam);
 
-        // Constant size; the drop shadow is the height cue and detaches as the tool rises.
+        // The drop shadow detaches as the tool rises.
         painter.circle_filled(
             head + Vec2::new(12.0, 12.0) * lift,
-            HEAD_RADIUS * camera.scale,
+            radius,
             Color32::from_black_alpha(80),
         );
 
@@ -200,23 +200,60 @@ impl RobotPanel {
             let pulse = ((time * 6.0).sin() * 0.5 + 0.5) as f32;
             painter.circle_filled(
                 head,
-                HEAD_RADIUS * camera.scale + 6.0 + 10.0 * pulse,
+                radius + 6.0 + 10.0 * pulse,
                 Color32::from_rgba_unmultiplied(40, 120, 220, 110),
             );
         }
 
         // White halo and black outline keep it visible on any background.
-        painter.circle_filled(head, HEAD_RADIUS * camera.scale + 2.5, Color32::WHITE);
-        painter.circle_filled(
-            head,
-            HEAD_RADIUS * camera.scale,
-            Color32::from_rgb(240, 120, 0),
-        );
-        painter.circle_stroke(
-            head,
-            HEAD_RADIUS * camera.scale,
-            Stroke::new(1.5, Color32::BLACK),
-        );
+        painter.circle_filled(head, radius + 2.5, Color32::WHITE);
+        painter.circle_filled(head, radius, Color32::from_rgb(240, 120, 0));
+        painter.circle_stroke(head, radius, Stroke::new(1.5, Color32::BLACK));
+    }
+
+    /// The route as arrows on the bed.
+    fn draw_path(&self, painter: &egui::Painter, camera: &Camera, theme: &Theme) {
+        let stroke = Stroke::new(1.0, theme.outline);
+        for &(from, to) in &self.path {
+            arrow(
+                painter,
+                camera.world_to_screen(from),
+                camera.world_to_screen(to),
+                stroke,
+            );
+        }
+    }
+
+    /// A numbered badge for every watering stop. Stops that are done get a blue ring.
+    fn draw_stops(&self, painter: &egui::Painter, camera: &Camera, beet: &Beet, index: usize) {
+        let blue = Color32::from_rgb(40, 120, 220);
+        let mut number = 0;
+        for (i, command) in self.job.iter().enumerate() {
+            let Command::Water(w) = command else {
+                continue;
+            };
+            number += 1;
+            let Some(plant) = beet.plants().get(&w.plant) else {
+                continue;
+            };
+            let pos = camera.world_to_screen(plant.pos());
+            let radius = plant.size() * camera.scale;
+
+            if i < index {
+                painter.circle_stroke(pos, radius + 2.0, Stroke::new(2.0, blue));
+            }
+            if radius >= 5.0 {
+                let badge = pos + Vec2::new(radius, -radius) * 0.7;
+                painter.circle_filled(badge, 8.0, blue);
+                painter.text(
+                    badge,
+                    Align2::CENTER_CENTER,
+                    number.to_string(),
+                    FontId::proportional(10.0),
+                    Color32::WHITE,
+                );
+            }
+        }
     }
 
     pub(crate) fn ui(
@@ -329,6 +366,12 @@ impl RobotPanel {
                         if ui.button("Stop").clicked() {
                             self.playback.playing = false;
                             self.playback.time = 0.0;
+                        }
+                        if ui.button("|◀").on_hover_text("Previous command").clicked() {
+                            self.step_command(-1);
+                        }
+                        if ui.button("▶|").on_hover_text("Next command").clicked() {
+                            self.step_command(1);
                         }
                         ui.add(
                             egui::DragValue::new(&mut self.playback.rate)
@@ -497,6 +540,21 @@ fn describe(command: &Command) -> String {
         Command::Water(w) => format!("Water plant {} for {} ms", w.plant, w.duration_ms),
         Command::MoveZ(z) => format!("Move Z to {z} mm"),
     }
+}
+
+fn arrow(painter: &egui::Painter, from: Pos2, to: Pos2, stroke: Stroke) {
+    let v = to - from;
+    if v.length() < 1.0 {
+        return;
+    }
+    let dir = v.normalized();
+    let n = Vec2::new(-dir.y, dir.x) * 4.0;
+    painter.line_segment([from, to], stroke);
+    painter.add(Shape::convex_polygon(
+        vec![to, to - dir * 8.0 + n, to - dir * 8.0 - n],
+        stroke.color,
+        Stroke::NONE,
+    ));
 }
 
 #[cfg(test)]

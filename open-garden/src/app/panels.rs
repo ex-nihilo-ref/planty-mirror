@@ -80,6 +80,9 @@ impl OpenGarden {
                 if ui.button("Zoom out").clicked() {
                     self.camera.zoom(0.80f32);
                 }
+                ui.separator();
+                ui.checkbox(&mut self.show_garden_panel, "Garden panel");
+                ui.checkbox(&mut self.show_robot_panel, "Robot panel");
             });
             ui.add_space(16.0);
 
@@ -125,7 +128,6 @@ impl OpenGarden {
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                self.date_bar(ui);
                 egui::CollapsingHeader::new("Properties")
                     .default_open(true)
                     .show(ui, |ui| self.properties_ui(ui));
@@ -253,31 +255,29 @@ impl OpenGarden {
 
     pub(crate) fn date_bar(&mut self, ui: &mut egui::Ui) {
         let before = self.date;
-        ui.horizontal(|ui| {
-            if ui
-                .small_button("◀")
-                .on_hover_text("One week back")
-                .clicked()
-            {
-                self.shift_date(-7);
-            }
-            ui.add(
-                egui_extras::DatePickerButton::new(&mut self.date)
-                    .id_salt("garden_date")
-                    .calendar_week(false)
-                    .start_end_years(2020..=2040),
-            );
-            if ui
-                .small_button("▶")
-                .on_hover_text("One week ahead")
-                .clicked()
-            {
-                self.shift_date(7);
-            }
-            if ui.small_button("Today").clicked() {
-                self.date = time::today();
-            }
-        });
+        if ui
+            .small_button("◀")
+            .on_hover_text("One week back")
+            .clicked()
+        {
+            self.shift_date(-7);
+        }
+        ui.add(
+            egui_extras::DatePickerButton::new(&mut self.date)
+                .id_salt("garden_date")
+                .calendar_week(false)
+                .start_end_years(2020..=2040),
+        );
+        if ui
+            .small_button("▶")
+            .on_hover_text("One week ahead")
+            .clicked()
+        {
+            self.shift_date(7);
+        }
+        if ui.small_button("Today").clicked() {
+            self.date = time::today();
+        }
         ui.toggle_value(&mut self.timelapse, "Time-lapse");
         if self.date != before {
             self.robot.clear(); // the route depends on how tall the plants are. Make `clear` pub(crate).

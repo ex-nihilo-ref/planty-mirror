@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use egui::{
-    Align2, CollapsingHeader, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Shape, Stroke,
-    Vec2, vec2,
+    Align2, CollapsingHeader, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2,
+    vec2,
 };
 use jiff::civil::Date;
 use planty_protocol::PlantId;
@@ -11,8 +11,10 @@ use planty_protocol::PlantId;
 use crate::camera::Camera;
 use crate::edit::Edit;
 use crate::grid::grid_points;
-use crate::plant::Plant;
+use crate::overlap::overlapping;
+use crate::plant::{Marks, Plant};
 use crate::species::Species;
+use crate::theme::Theme;
 use crate::time;
 
 #[derive(Debug)]
@@ -126,7 +128,40 @@ impl Beet {
         );
     }
 
-    fn draw_size_hint(&self, painter: &egui::Painter, camera: &Camera) {
+    fn draw_plants(
+        &self,
+        painter: &egui::Painter,
+        camera: &Camera,
+        selected: &[PlantId],
+        date: Date,
+        theme: &Theme,
+    ) {
+        let circles: Vec<(Pos2, f32)> = self.plants.values().map(|p| (p.pos(), p.size())).collect();
+        let crowded = overlapping(&circles);
+        for (i, (id, plant)) in self.plants.iter().enumerate() {
+            let marks = Marks {
+                selected: selected.contains(id),
+                crowded: crowded.contains(&i),
+            };
+            plant.render(painter, camera, marks, plant.growth(date), theme);
+        }
+    }
+    pub fn draw(
+        &self,
+        painter: &egui::Painter,
+        response: &egui::Response,
+        camera: &Camera,
+        selected: &[PlantId],
+        date: Date,
+        theme: &Theme,
+    ) {
+        self.draw_soil(painter, camera);
+        self.draw_plants(painter, camera, selected, date, theme);
+        self.draw_size_hint(painter, camera, theme);
+        self.draw_hover_info(painter, response, camera, theme);
+    }
+
+    fn draw_size_hint(&self, painter: &egui::Painter, camera: &Camera, theme: &Theme) {
         painter.text(
             camera.world_to_screen(self.origin),
             Align2::LEFT_BOTTOM,
@@ -138,71 +173,30 @@ impl Beet {
                 self.size.y / 1000f32
             ),
             FontId::new(20f32, Monospace),
-            Color32::BLACK,
+            theme.outline,
         );
     }
 
-    pub fn draw(
+    fn draw_hover_info(
         &self,
         painter: &egui::Painter,
         response: &egui::Response,
         camera: &Camera,
-        selected: &[PlantId],
-        path: &[(Pos2, Pos2)],
-        date: Date,
+        theme: &Theme,
     ) {
-        self.draw_soil(painter, camera);
-        self.draw_plants(painter, camera, selected, date);
-        Self::draw_path(painter, camera, path);
-        self.draw_size_hint(painter, camera);
-        self.draw_hover_info(painter, response, camera);
-    }
-
-    fn draw_plants(
-        &self,
-        painter: &egui::Painter,
-        camera: &Camera,
-        selected: &[PlantId],
-        date: Date,
-    ) {
-        for (id, plant) in &self.plants {
-            plant.render(painter, camera, selected.contains(id), plant.growth(date));
-        }
-    }
-
-    fn draw_path(painter: &egui::Painter, camera: &Camera, path: &[(Pos2, Pos2)]) {
-        for pair in path {
-            Self::arrow(
-                painter,
-                camera.world_to_screen(pair.0),
-                camera.world_to_screen(pair.1),
-                Stroke::new(1f32, Color32::BLACK),
-            );
-        }
-    }
-    fn arrow(painter: &egui::Painter, from: Pos2, to: Pos2, stroke: Stroke) {
-        let v = to - from;
-        if v.length() < 1.0 {
-            return;
-        }
-        let dir = v.normalized();
-        let n = vec2(-dir.y, dir.x) * 4.0;
-        painter.line_segment([from, to], stroke);
-        painter.add(Shape::convex_polygon(
-            vec![to, to - dir * 8.0 + n, to - dir * 8.0 - n],
-            stroke.color,
-            Stroke::NONE,
-        ));
-    }
-
-    fn draw_hover_info(&self, painter: &egui::Painter, response: &egui::Response, camera: &Camera) {
         let Some(pos_real) = response.hover_pos() else {
             return;
         };
         let pos = camera.screen_to_world(pos_real);
 
         let info_text = self.build_hover_text(pos);
-        Self::draw_hover_text(painter, pos_real, &info_text);
+        painter.text(
+            pos_real,
+            Align2::LEFT_TOP,
+            info_text,
+            FontId::new(16f32, Monospace),
+            theme.label,
+        );
         self.draw_hover_axes(painter, camera, pos, pos_real);
     }
 
@@ -223,16 +217,6 @@ impl Beet {
             }
         }
         info_text
-    }
-
-    fn draw_hover_text(painter: &egui::Painter, pos_real: Pos2, text: &str) {
-        painter.text(
-            pos_real,
-            Align2::LEFT_TOP,
-            text,
-            FontId::new(16f32, Monospace),
-            Color32::BLUE,
-        );
     }
 
     fn draw_hover_axes(&self, painter: &egui::Painter, camera: &Camera, pos: Pos2, pos_real: Pos2) {
@@ -283,7 +267,7 @@ impl Beet {
     ) {
         let mut title = egui::RichText::new(format!("{} ({})", plant.name(), id.value()));
         if selected.contains(&id) {
-            title = title.color(Color32::BLUE).strong();
+            title = title.color(ui.visuals().selection.stroke.color).strong();
         }
         let out = CollapsingHeader::new(title)
             .id_salt(id)

@@ -1,6 +1,13 @@
 use egui::{Align2, Color32, DragAndDrop, FontId, Pos2, Rect, Stroke};
 
-use crate::{OpenGarden, app::gesture::Gesture, plant::Plant, species::Species, tool::Tool};
+use crate::{
+    OpenGarden,
+    app::gesture::Gesture,
+    plant::{Marks, Plant},
+    species::Species,
+    theme::Theme,
+    tool::Tool,
+};
 
 pub const MAX_POINTS: usize = 2000;
 const COORDINATE_LINE: Stroke = Stroke {
@@ -62,6 +69,7 @@ impl OpenGarden {
         painter: &egui::Painter,
         response: &egui::Response,
         primary_pans: bool,
+        theme: &Theme,
     ) {
         let ctx = &response.ctx;
         let Some((species, radius)) = self.pending_plant(ctx, primary_pans) else {
@@ -75,7 +83,13 @@ impl OpenGarden {
         };
         let pos = self.camera.screen_to_world(screen);
 
-        Plant::new(species, pos, radius, self.date).render(painter, &self.camera, false, 1.0);
+        Plant::new(species, pos, radius, self.date).render(
+            painter,
+            &self.camera,
+            Marks::default(),
+            1.0,
+            theme,
+        );
         if !self.beet.bounds().contains(pos) {
             painter.circle_stroke(
                 screen,

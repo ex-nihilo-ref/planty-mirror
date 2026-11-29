@@ -10,6 +10,16 @@ use crate::{
 
 const FALLBACK: Color32 = Color32::from_rgb(90, 150, 80);
 
+use crate::theme::Theme;
+
+/// What the canvas should point out about a plant besides its growth.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Marks {
+    pub selected: bool,
+    /// The footprint overlaps another plant
+    pub crowded: bool,
+}
+
 #[derive(Debug, Clone)]
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct Plant {
@@ -116,24 +126,38 @@ impl Plant {
         }
     }
 
-    pub fn render(&self, painter: &egui::Painter, camera: &Camera, selected: bool, growth: f32) {
-        let color = if selected {
-            Color32::BLUE
-        } else {
-            Color32::BLACK
-        };
+    pub fn render(
+        &self,
+        painter: &egui::Painter,
+        camera: &Camera,
+        marks: Marks,
+        growth: f32,
+        theme: &Theme,
+    ) {
         let size = self.size * camera.scale;
         let pos = camera.world_to_screen(self.pos);
-
         if !painter.clip_rect().expand(size).contains(pos) {
             return;
         }
+
+        if marks.crowded {
+            painter.circle_filled(pos, size, theme.crowded.gamma_multiply(0.2));
+        }
+        let color = if marks.selected {
+            theme.selected
+        } else if marks.crowded {
+            theme.crowded
+        } else {
+            theme.outline
+        };
+        let width = if marks.crowded { 2.0 } else { 1.0 };
+
         if growth <= 0.0 {
             // Not planted yet: a faint footprint only.
-            painter.circle_stroke(pos, size, Stroke::new(1.0, color.gamma_multiply(0.3)));
+            painter.circle_stroke(pos, size, Stroke::new(width, color.gamma_multiply(0.3)));
             return;
         }
-        painter.circle_stroke(pos, size, Stroke::new(1.0, color)); // footprint
+        painter.circle_stroke(pos, size, Stroke::new(width, color)); // footprint
         let grown = size * growth;
         if grown < 5.0 || !sprites::paint(painter, pos, grown, self.species) {
             painter.circle_filled(pos, grown.max(1.5), FALLBACK);

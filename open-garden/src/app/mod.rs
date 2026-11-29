@@ -22,6 +22,7 @@ use crate::edit::Edit;
 use crate::history::History;
 use crate::plant::{Plant, paint_icon};
 use crate::species::{Category, Species};
+use crate::theme::Theme;
 use crate::time::{self, Date, today};
 use crate::tool::{GridOptions, PlantBrush, Tool};
 
@@ -66,6 +67,9 @@ pub struct OpenGarden {
     timelapse: bool,
     #[serde(skip)]
     timelapse_days: f32,
+
+    show_garden_panel: bool,
+    show_robot_panel: bool,
 }
 
 impl Default for OpenGarden {
@@ -97,6 +101,8 @@ impl Default for OpenGarden {
             season_only: false,
             timelapse: false,
             timelapse_days: 0.0,
+            show_garden_panel: true,
+            show_robot_panel: true,
         }
     }
 }
@@ -397,7 +403,14 @@ impl OpenGarden {
     }
 
     fn central_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading(APP_NAME);
+        let theme = Theme::new(ui.visuals());
+
+        ui.horizontal(|ui| {
+            ui.heading(APP_NAME);
+            ui.add_space(16.0);
+            self.date_bar(ui);
+        });
+
         self.toolbar(ui);
         self.handle_shortcuts(ui.ctx());
 
@@ -419,16 +432,17 @@ impl OpenGarden {
             &response,
             &self.camera,
             &self.selected,
-            &self.robot.path,
             self.date,
+            &theme,
         );
         self.robot.draw(
             &painter,
             &self.camera,
             &self.beet,
             response.ctx.input(|i| i.time),
+            &theme,
         );
-        self.draw_brush_preview(&painter, &response, primary_pans);
+        self.draw_brush_preview(&painter, &response, primary_pans, &theme);
         self.draw_gesture(&painter);
         self.draw_cursor(&painter);
         self.draw_viewport_border(&painter, &response);
@@ -520,13 +534,25 @@ impl eframe::App for OpenGarden {
             self.palette(ui);
         });
 
-        Panel::left("garden_panel").show(ui, |ui| {
-            self.garden_panel(ui);
-        });
+        if self.show_garden_panel {
+            Panel::left("garden_panel")
+                .resizable(true)
+                .default_size(280.0)
+                .size_range(220.0..=500.0)
+                .show(ui, |ui| {
+                    self.garden_panel(ui);
+                });
+        }
 
-        Panel::right("robot_panel").show(ui, |ui| {
-            self.robot_panel(ui);
-        });
+        if self.show_robot_panel {
+            Panel::right("robot_panel")
+                .resizable(true)
+                .default_size(320.0)
+                .size_range(260.0..=560.0)
+                .show(ui, |ui| {
+                    self.robot_panel(ui);
+                });
+        }
 
         egui::CentralPanel::default().show(ui, |ui| {
             self.central_panel(ui);

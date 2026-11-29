@@ -3,7 +3,11 @@ use planty_protocol::{Command, PlantId, Point, Watering};
 
 use crate::beet::Beet;
 use crate::camera::Camera;
-use crate::route::{HOME_Z, RouteOptions, RouteStats, Timeline, optimise, tour_cost};
+use crate::route::{
+    HOME_Z, RouteOptions, RouteStats, Timeline, optimise, tallest_along, tour_cost,
+};
+
+const HEAD_RADIUS: f32 = 9.0;
 
 #[derive(Clone, Copy, Debug)]
 struct Playback {
@@ -164,17 +168,35 @@ impl RobotPanel {
         painter.hline(a.x..=b.x, head.y, beam);
         painter.vline(head.x, a.y..=b.y, beam);
 
-        // Carriage, with a pulsing splash while the pump runs.
+        // Constant size; the drop shadow is the height cue and detaches as the tool rises.
+        painter.circle_filled(
+            head + Vec2::new(12.0, 12.0) * lift,
+            HEAD_RADIUS * camera.scale,
+            Color32::from_black_alpha(80),
+        );
+
+        // Pulsing splash while the pump runs.
         if matches!(self.job.get(index), Some(Command::Water(_))) {
             let pulse = ((time * 6.0).sin() * 0.5 + 0.5) as f32;
             painter.circle_filled(
                 head,
-                10.0 + 8.0 * pulse,
-                Color32::from_rgba_unmultiplied(40, 120, 220, 90),
+                HEAD_RADIUS * camera.scale + 6.0 + 10.0 * pulse,
+                Color32::from_rgba_unmultiplied(40, 120, 220, 110),
             );
         }
-        painter.circle_filled(head, 6.0, Color32::from_rgb(240, 140, 20));
-        painter.circle_stroke(head, 6.0, Stroke::new(1.5, Color32::BLACK));
+
+        // White halo and black outline keep it visible on any background.
+        painter.circle_filled(head, HEAD_RADIUS * camera.scale + 2.5, Color32::WHITE);
+        painter.circle_filled(
+            head,
+            HEAD_RADIUS * camera.scale,
+            Color32::from_rgb(240, 120, 0),
+        );
+        painter.circle_stroke(
+            head,
+            HEAD_RADIUS * camera.scale,
+            Stroke::new(1.5, Color32::BLACK),
+        );
     }
 
     pub(crate) fn ui(
@@ -202,6 +224,13 @@ impl RobotPanel {
                             .range(1.0..=1000.0),
                     );
                 }
+                ui.add(
+                    egui::DragValue::new(&mut self.opts.accel)
+                        .prefix("Accel ")
+                        .suffix(" mm/s²")
+                        .range(10.0..=5000.0)
+                        .speed(10.0),
+                );
 
                 ui.add(
     egui::DragValue::new(&mut self.opts.clearance_mm)
@@ -363,19 +392,25 @@ impl RobotPanel {
     #[allow(clippy::cast_possible_truncation)]
     fn build_job(&self, beet: &Beet, stops: &[(PlantId, Pos2)]) -> Vec<Command> {
         let clearance = self.opts.clearance_mm;
-        // Travel above the tallest plant of the whole bed, not just the selected ones.
-        let tallest = beet
+        let plants: Vec<(Pos2, f32, f32)> = beet
             .plants()
             .values()
-            .map(|p| p.species().info().height_mm)
-            .fold(0.0, f32::max);
-        let travel_z = (tallest + clearance).round() as i32;
+            .map(|p| (p.pos(), p.size(), p.species().info().height_mm))
+            .collect();
+        // Height for a hop: tallest plant along the path plus clearance, never above the gantry.
+        let travel_z = |from: Pos2, to: Pos2| {
+            let tallest = tallest_along(plants.iter().copied(), from, to, clearance);
+            (tallest + clearance).min(HOME_Z).round() as i32
+        };
 
-        let mut job = Vec::with_capacity(stops.len() * 4 + 3);
-        job.push(Command::Home);
-        job.push(Command::MoveZ(travel_z));
+        let origin = beet.origin();
+        let mut job = vec![Command::Home]; // the head starts fully raised
+        let mut here: Option<Pos2> = None;
         for (id, pos) in stops {
-            let rel = *pos - beet.origin();
+            if let Some(from) = here {
+                job.push(Command::MoveZ(travel_z(from, *pos)));
+            }
+            let rel = *pos - origin;
             job.push(Command::MoveTo(Point {
                 x: rel.x.round() as i32,
                 y: rel.y.round() as i32,
@@ -393,7 +428,10 @@ impl RobotPanel {
                 plant: *id,
                 duration_ms,
             }));
-            job.push(Command::MoveZ(travel_z));
+            here = Some(*pos);
+        }
+        if let Some(from) = here {
+            job.push(Command::MoveZ(travel_z(from, origin)));
         }
         job.push(Command::Home);
         job

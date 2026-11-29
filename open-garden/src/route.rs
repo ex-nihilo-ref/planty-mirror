@@ -1,8 +1,39 @@
-use egui::{Pos2, pos2};
+use egui::{Pos2, Rect, pos2};
+use planty_motion::{travel_position, travel_time};
 use planty_protocol::Command;
 
 const MAX_PASSES: usize = 30;
 pub const HOME_Z: f32 = 1000.0;
+
+#[derive(Clone, Copy, Debug)]
+struct Leg {
+    from: f32,
+    to: f32,
+    secs: f32,
+    speed: f32,
+    accel: f32,
+}
+
+impl Leg {
+    fn new(from: f32, to: f32, speed: f32, accel: f32) -> Self {
+        let (speed, accel) = (speed.max(1.0), accel.max(1.0));
+        Self {
+            from,
+            to,
+            speed,
+            accel,
+            secs: travel_time(to - from, speed, accel),
+        }
+    }
+
+    /// Axis position after `*left` seconds of the step. Consumes this leg's time from `left`.
+    fn at(&self, left: &mut f32) -> f32 {
+        let d = self.to - self.from;
+        let done = travel_position(*left, d, self.speed, self.accel);
+        *left -= self.secs;
+        self.from + d.signum() * done
+    }
+}
 
 /// Tool position: XY on the bed plus height above it, all in mm.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -20,6 +51,8 @@ pub struct RouteOptions {
     pub x_speed: f32,
     pub y_speed: f32,
     pub z_speed: f32,
+
+    pub accel: f32,
     /// Pump run time per plant in ms
     pub water_ms: u32,
 
@@ -31,10 +64,11 @@ impl Default for RouteOptions {
         Self {
             optimise: true,
             x_speed: 50.0,
-            y_speed: 50.0,
+            y_speed: 25.0,
             z_speed: 50.0,
             water_ms: 2000,
             clearance_mm: 100.0,
+            accel: 100.0,
         }
     }
 }
@@ -43,9 +77,10 @@ impl RouteOptions {
     #[must_use]
     pub fn legs(self, a: Pos2, b: Pos2) -> (f32, f32) {
         let d = b - a;
+        let accel = self.accel.max(1.0);
         (
-            d.x.abs() / self.x_speed.max(1.0),
-            d.y.abs() / self.y_speed.max(1.0),
+            travel_time(d.x, self.x_speed.max(1.0), accel),
+            travel_time(d.y, self.y_speed.max(1.0), accel),
         )
     }
 
@@ -53,11 +88,6 @@ impl RouteOptions {
     pub fn cost(self, a: Pos2, b: Pos2) -> f32 {
         let (x, y) = self.legs(a, b);
         x + y
-    }
-
-    #[must_use]
-    pub fn z_time(self, a: f32, b: f32) -> f32 {
-        (b - a).abs() / self.z_speed.max(1.0)
     }
 }
 
@@ -150,7 +180,15 @@ struct Step {
     duration: f32,
     from: Pose,
     to: Pose,
-    legs: [f32; 3],
+    legs: [Leg; 3],
+}
+
+impl Step {
+    fn pose(&self, progress: f32) -> Pose {
+        let mut left = progress * self.duration;
+        let [x, y, z] = self.legs.map(|leg| leg.at(&mut left));
+        Pose { pos: pos2(x, y), z }
+    }
 }
 
 fn sweep(left: &mut f32, secs: f32, from: f32, to: f32) -> f32 {
@@ -161,16 +199,6 @@ fn sweep(left: &mut f32, secs: f32, from: f32, to: f32) -> f32 {
     };
     *left -= secs;
     from + (to - from) * k
-}
-
-impl Step {
-    fn pose(&self, progress: f32) -> Pose {
-        let mut left = progress * self.duration;
-        let x = sweep(&mut left, self.legs[0], self.from.pos.x, self.to.pos.x);
-        let y = sweep(&mut left, self.legs[1], self.from.pos.y, self.to.pos.y);
-        let z = sweep(&mut left, self.legs[2], self.from.z, self.to.z);
-        Pose { pos: pos2(x, y), z }
-    }
 }
 
 /// When the robot is where while executing a command list.
@@ -200,11 +228,14 @@ impl Timeline {
                 Command::Water(_) => {}
             }
 
-            let (x, y) = opts.legs(at.pos, to.pos);
-            let legs = [x, y, opts.z_time(at.z, to.z)];
+            let legs = [
+                Leg::new(at.pos.x, to.pos.x, opts.x_speed, opts.accel),
+                Leg::new(at.pos.y, to.pos.y, opts.y_speed, opts.accel),
+                Leg::new(at.z, to.z, opts.z_speed, opts.accel),
+            ];
             let duration = match command {
                 Command::Water(w) => w.duration_ms as f32 / 1000.0,
-                _ => legs.iter().sum(),
+                _ => legs.iter().map(|leg| leg.secs).sum(),
             };
 
             steps.push(Step {
@@ -249,6 +280,24 @@ impl Timeline {
     }
 }
 
+#[must_use]
+pub fn tallest_along(
+    plants: impl IntoIterator<Item = (Pos2, f32, f32)>,
+    a: Pos2,
+    b: Pos2,
+    margin: f32,
+) -> f32 {
+    let corner = pos2(b.x, a.y);
+    let (leg_x, leg_y) = (Rect::from_two_pos(a, corner), Rect::from_two_pos(corner, b));
+    plants
+        .into_iter()
+        .filter(|&(p, radius, _)| {
+            leg_x.distance_to_pos(p).min(leg_y.distance_to_pos(p)) <= radius + margin
+        })
+        .map(|(_, _, height)| height)
+        .fold(0.0, f32::max)
+}
+
 #[cfg(test)]
 mod tests {
     use planty_protocol::{PlantId, Point, Watering};
@@ -259,6 +308,7 @@ mod tests {
         RouteOptions {
             x_speed: 50.0,
             y_speed: 50.0,
+            accel: 1e9,
             ..RouteOptions::default()
         }
     }
@@ -299,6 +349,7 @@ mod tests {
         let o = RouteOptions {
             x_speed: 10.0,
             y_speed: 5.0,
+            accel: 1e9,
             ..RouteOptions::default()
         };
         assert!((o.cost(Pos2::ZERO, pos2(0., 10.)) - 2.0).abs() < 1e-4);
@@ -349,5 +400,44 @@ mod tests {
         let (index, pose) = timeline.at(1.0).unwrap();
         assert_eq!(index, 0);
         assert!((pose.z - (HOME_Z - 50.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn short_hops_never_reach_full_speed() {
+        let o = RouteOptions {
+            x_speed: 100.0,
+            accel: 500.0,
+            ..RouteOptions::default()
+        };
+        // 10 mm: 2 * sqrt(10 / 500) = 0.283 s, where constant speed would give 0.1 s
+        let t = o.cost(Pos2::ZERO, pos2(10.0, 0.0));
+        assert!((t - 0.2828).abs() < 1e-3);
+    }
+
+    #[test]
+    fn timeline_eases_in_and_out() {
+        let o = RouteOptions {
+            x_speed: 100.0,
+            accel: 500.0,
+            ..RouteOptions::default()
+        };
+        let commands = [Command::MoveTo(Point { x: 500, y: 0 })];
+        let timeline = Timeline::build(&commands, o);
+        // Full speed is reached after 0.2 s, having covered 10 mm. Linear motion would give about 19 mm.
+        let (_, pose) = timeline.at(0.2).unwrap();
+        assert!((pose.pos.x - 10.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn only_plants_near_the_path_count() {
+        let plants = [
+            (pos2(50.0, 0.0), 10.0, 300.0),   // on the X leg
+            (pos2(100.0, 50.0), 10.0, 700.0), // on the Y leg
+            (pos2(0.0, 100.0), 10.0, 900.0),  // 100 mm away from both legs
+        ];
+        let (a, b) = (Pos2::ZERO, pos2(100.0, 100.0));
+        assert!((tallest_along(plants, a, b, 20.0) - 700.0).abs() < 1e-3);
+        assert!((tallest_along(plants, a, b, 200.0) - 900.0).abs() < 1e-3);
+        assert!(tallest_along(std::iter::empty(), a, b, 20.0).abs() < 1e-3);
     }
 }

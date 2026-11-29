@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["firmware", "open-garden", "protocol"]
-default-members = ["open-garden", "protocol"]
+members = ["firmware", "motion", "open-garden", "protocol"]
+default-members = ["open-garden", "protocol", "motion"]
 exclude = ["Models", "Board"]
 
 [workspace.package]

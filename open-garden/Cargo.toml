@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 planty-protocol = { path = "../protocol/" }
+planty-motion = { path = "../motion/" }
 
 serde = { workspace = true }
 

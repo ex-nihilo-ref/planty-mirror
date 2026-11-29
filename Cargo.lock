@@ -4027,6 +4027,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "planty-motion"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "planty-open-garden"
 version = "0.1.0"
 dependencies = [
@@ -4035,6 +4042,7 @@ dependencies = [
  "egui_extras",
  "env_logger",
  "log",
+ "planty-motion",
  "planty-protocol",
  "serde",
  "serde_json",

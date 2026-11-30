@@ -17,6 +17,8 @@ pub(crate) struct Summary {
     growing: usize,
     ready: usize,
     crowded: usize,
+    overdue: usize,
+
     /// Sum of the mature footprints in mm²
     area: f32,
     bed_area: f32,
@@ -41,6 +43,10 @@ impl Summary {
         for plant in beet.plants().values() {
             summary.total += 1;
             summary.area += PI * plant.size() * plant.size();
+            if plant.is_overdue(date) {
+                summary.overdue += 1;
+                continue;
+            }
             if plant.is_mature(date) {
                 summary.ready += 1;
                 continue;
@@ -79,6 +85,9 @@ impl Summary {
                 row(ui, "Plants", self.total.to_string());
                 row(ui, "Growing", self.growing.to_string());
                 row(ui, "Ready to harvest", self.ready.to_string());
+                if self.overdue > 0 {
+                    row(ui, "Past harvest", self.overdue.to_string());
+                }
                 if self.planned > 0 {
                     row(ui, "Not planted yet", self.planned.to_string());
                 }
@@ -137,9 +146,9 @@ mod tests {
         assert_eq!(now.ready, 0);
         assert!(now.next_ready.is_some());
 
-        // The demo plants are three quarters grown, so a year later everything is ready.
         let later = Summary::new(&beet, time::add_days(today, 400));
-        assert_eq!(later.ready, later.total);
+        assert_eq!(later.ready, 0);
+        assert_eq!(later.overdue, later.total);
         assert!(later.next_ready.is_none());
     }
 }

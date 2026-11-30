@@ -8,7 +8,9 @@ mod plant_list;
 mod profile;
 mod properties;
 mod robot;
+mod season_strip;
 mod summary;
+mod todo;
 
 use egui::{
     Align2, Color32, CursorIcon, DragAndDrop, FontId, Key, KeyboardShortcut, Modifiers, Sense,
@@ -25,6 +27,7 @@ use crate::edit::Edit;
 use crate::history::History;
 use crate::plant::{Plant, paint_icon};
 use crate::ruler;
+use crate::season::Lifespan;
 use crate::species::{Category, Species};
 use crate::theme::Theme;
 use crate::time::{self, Date, today};
@@ -77,9 +80,12 @@ pub struct OpenGarden {
     show_robot_panel: bool,
     show_grid: bool,
     snap: bool,
+    show_season_strip: bool,
 
     #[serde(skip)]
     plant_list: plant_list::PlantList,
+    #[serde(skip)]
+    hover_span: Option<Lifespan>,
 }
 
 impl Default for OpenGarden {
@@ -114,8 +120,10 @@ impl Default for OpenGarden {
             show_garden_panel: true,
             show_robot_panel: true,
             show_grid: true,
-            snap: true,
+            snap: false,
             plant_list: PlantList::default(),
+            show_season_strip: true,
+            hover_span: None,
         }
     }
 }
@@ -286,6 +294,9 @@ impl OpenGarden {
         let in_season = species.info().sow.contains(month);
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(72.0, 84.0), Sense::click_and_drag());
+        if response.hovered() {
+            self.hover_span = Some(Lifespan::new(species, self.date));
+        }
         let selected =
             matches!(self.tool, Tool::Plant | Tool::Grid) && self.brush.species == species;
 
@@ -343,11 +354,7 @@ impl OpenGarden {
         if response.drag_started() {
             DragAndDrop::set_payload(ui.ctx(), species);
         } else if response.clicked() {
-            self.brush.select(species);
-            self.grid.spacing = Vec2::splat(species.spacing());
-            if self.tool != Tool::Grid {
-                self.tool = Tool::Plant;
-            }
+            self.arm_brush(species);
         }
     }
 
@@ -530,6 +537,9 @@ impl eframe::App for OpenGarden {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if !self.show_season_strip {
+            self.hover_span = None;
+        }
         if self.timelapse {
             self.timelapse_days += ui.ctx().input(|i| i.stable_dt) * 10.0; // 10 days per second
             let whole = self.timelapse_days.floor();
@@ -551,6 +561,12 @@ impl eframe::App for OpenGarden {
         Panel::bottom("palette").show(ui, |ui| {
             self.palette(ui);
         });
+
+        if self.show_season_strip {
+            Panel::bottom("season_strip")
+                .resizable(false)
+                .show(ui, |ui| self.season_strip(ui));
+        }
 
         if self.show_garden_panel {
             Panel::left("garden_panel")

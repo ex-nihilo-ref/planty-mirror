@@ -9,9 +9,9 @@ pub struct Info {
     pub name: &'static str,
     pub category: Category,
     pub spacing_mm: f32,
-    /// Typical mature height
     pub height_mm: f32,
     pub days_to_maturity: u16,
+    pub harvest_days: u16,
     pub sun: Sun,
     pub water: Water,
     pub note: &'static str,
@@ -91,6 +91,15 @@ impl Water {
             Self::Low => 0.5,
             Self::Medium => 1.0,
             Self::High => 1.5,
+        }
+    }
+
+    #[must_use]
+    pub fn interval_days(self) -> i32 {
+        match self {
+            Self::Low => 7,
+            Self::Medium => 4,
+            Self::High => 2,
         }
     }
 }
@@ -213,5 +222,11 @@ mod tests {
                 "{category:?}"
             );
         }
+    }
+
+    #[test]
+    fn thirstier_plants_need_water_more_often() {
+        assert!(Water::High.interval_days() < Water::Medium.interval_days());
+        assert!(Water::Medium.interval_days() < Water::Low.interval_days());
     }
 }

@@ -134,10 +134,12 @@ impl Beet {
             let marks = Marks {
                 selected: selected.contains(id),
                 crowded: crowded.contains(&i),
+                thirsty: plant.needs_water(date),
             };
             plant.render(painter, camera, marks, plant.growth(date), theme);
         }
     }
+
     pub fn draw(
         &self,
         painter: &egui::Painter,

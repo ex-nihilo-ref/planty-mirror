@@ -5,7 +5,7 @@ use crate::{
     beet::Beet,
     edit::Edit,
     plant::Plant,
-    time,
+    time::{self, Date},
 };
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -87,7 +87,14 @@ impl OpenGarden {
         );
     }
 
+    pub(crate) fn set_date(&mut self, date: Date) {
+        if date != self.date {
+            self.date = date;
+            self.robot.clear();
+        }
+    }
+
     pub(crate) fn shift_date(&mut self, days: i32) {
-        self.date = time::add_days(self.date, days);
+        self.set_date(time::add_days(self.date, days));
     }
 }

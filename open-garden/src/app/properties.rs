@@ -160,5 +160,17 @@ impl OpenGarden {
         if ui.button("Delete").clicked() {
             self.delete_selected();
         }
+        ui.separator();
+        let ids: Vec<PlantId> = selected.iter().map(|(id, _)| *id).collect();
+        if ui
+            .button("Watered today")
+            .on_hover_text("Sets the last watered date to the viewed date")
+            .clicked()
+        {
+            self.mark_watered(&ids);
+        }
+        if let [(_, plant)] = selected.as_slice() {
+            ui.weak(format!("Last watered {}", plant.watered()));
+        }
     }
 }

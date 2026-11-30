@@ -6,6 +6,7 @@ mod edit;
 mod grid;
 mod growth;
 mod history;
+mod icons;
 mod overlap;
 mod plant;
 mod route;

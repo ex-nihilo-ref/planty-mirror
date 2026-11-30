@@ -133,6 +133,16 @@ impl RobotPanel {
         ))
     }
 
+    pub(crate) fn watered_plants(&self) -> Vec<PlantId> {
+        self.job
+            .iter()
+            .filter_map(|c| match c {
+                Command::Water(w) => Some(w.plant),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn step_command(&mut self, delta: isize) {
         let current = self.timeline.at(self.playback.time).map_or(0, |(i, _)| i);
         let last = self.job.len().saturating_sub(1);

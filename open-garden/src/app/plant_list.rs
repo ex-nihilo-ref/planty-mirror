@@ -5,7 +5,10 @@ use egui::{
 };
 use planty_protocol::PlantId;
 
-use crate::{app::OpenGarden, beet::Beet, edit::Edit, plant::Plant, species::Species, time::Date};
+use crate::{
+    app::OpenGarden, beet::Beet, icons::draw_drop, plant::Plant, season::Lifespan,
+    species::Species, time::Date,
+};
 
 const ROW_HEIGHT: f32 = 20.0;
 const LIST_HEIGHT: f32 = 360.0;
@@ -37,6 +40,8 @@ pub(crate) enum ListAction {
     SelectMany(Vec<PlantId>),
     Zoom(PlantId),
     Delete(PlantId),
+    Arm(Species),
+    Hover(Lifespan),
 }
 
 #[derive(Default)]
@@ -44,6 +49,9 @@ pub(crate) struct PlantList {
     search: String,
     sort: SortBy,
     expanded: Vec<Species>,
+    seen: Vec<PlantId>,
+    reveal: Option<PlantId>,
+    visible: (usize, usize),
 }
 
 /// One row of the flattened list.
@@ -93,7 +101,10 @@ fn build_lines(
         lines.push(Line::Group {
             species,
             ids: bucket.iter().map(|(id, _)| *id).collect(),
-            ready: bucket.iter().filter(|(_, p)| p.is_mature(date)).count(),
+            ready: bucket
+                .iter()
+                .filter(|(_, p)| p.is_mature(date) && !p.is_overdue(date))
+                .count(),
             open,
         });
         if open {
@@ -111,6 +122,58 @@ impl PlantList {
         selected: &[PlantId],
         date: Date,
     ) -> Option<ListAction> {
+        self.search_row(ui);
+
+        if selected != self.seen.as_slice() {
+            self.seen = selected.to_vec();
+            self.reveal = selected.last().copied();
+        }
+        let mut lines = build_lines(beet, &self.search, self.sort, &self.expanded, date);
+        let scroll_to = self
+            .reveal
+            .take()
+            .and_then(|id| self.reveal_row(beet, id, &mut lines, date));
+        if lines.is_empty() {
+            ui.weak("No plants.");
+            return None;
+        }
+
+        let mut area = ScrollArea::vertical()
+            .id_salt("plant_list")
+            .max_height(LIST_HEIGHT)
+            .auto_shrink([false, true]);
+        if let Some(row) = scroll_to {
+            #[allow(clippy::cast_precision_loss)]
+            let offset = (row as f32 - 2.0).max(0.0) * ROW_HEIGHT;
+            area = area.vertical_scroll_offset(offset);
+        }
+
+        let mut action = None;
+        ui.scope(|ui| {
+            // Rows are packed without spacing so `show_rows` computes the right height.
+            ui.spacing_mut().item_spacing.y = 0.0;
+            area.show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
+                self.visible = (range.start, range.end);
+                for line in &lines[range] {
+                    let clicked = match line {
+                        Line::Group {
+                            species,
+                            ids,
+                            ready,
+                            open,
+                        } => self.group_row(ui, *species, ids, *ready, *open),
+                        Line::Plant(id) => beet.plants().get(id).and_then(|plant| {
+                            plant_row(ui, *id, plant, selected.contains(id), date)
+                        }),
+                    };
+                    action = action.take().or(clicked);
+                }
+            });
+        });
+        action
+    }
+
+    fn search_row(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut self.search)
@@ -125,39 +188,34 @@ impl PlantList {
                     }
                 });
         });
+    }
 
-        let lines = build_lines(beet, &self.search, self.sort, &self.expanded, date);
-        if lines.is_empty() {
-            ui.weak("No plants.");
-            return None;
+    /// Opens the group of `id`. Returns the row to scroll to, unless it is visible already.
+    fn reveal_row(
+        &mut self,
+        beet: &Beet,
+        id: PlantId,
+        lines: &mut Vec<Line>,
+        date: Date,
+    ) -> Option<usize> {
+        let species = beet.plants().get(&id)?.species();
+        let find = |lines: &[Line]| {
+            lines
+                .iter()
+                .position(|l| matches!(l, Line::Plant(p) if *p == id))
+        };
+
+        if !self.expanded.contains(&species) {
+            self.expanded.push(species);
         }
-
-        let mut action = None;
-        ui.scope(|ui| {
-            // Rows are packed without spacing so `show_rows` computes the right height.
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ScrollArea::vertical()
-                .id_salt("plant_list")
-                .max_height(LIST_HEIGHT)
-                .auto_shrink([false, true])
-                .show_rows(ui, ROW_HEIGHT, lines.len(), |ui, range| {
-                    for line in &lines[range] {
-                        let clicked = match line {
-                            Line::Group {
-                                species,
-                                ids,
-                                ready,
-                                open,
-                            } => self.group_row(ui, *species, ids, *ready, *open),
-                            Line::Plant(id) => beet.plants().get(id).and_then(|plant| {
-                                plant_row(ui, *id, plant, selected.contains(id), date)
-                            }),
-                        };
-                        action = action.take().or(clicked);
-                    }
-                });
-        });
-        action
+        *lines = build_lines(beet, &self.search, self.sort, &self.expanded, date);
+        let mut row = find(lines);
+        if row.is_none() && !self.search.is_empty() {
+            self.search.clear(); // the filter hides the plant
+            *lines = build_lines(beet, &self.search, self.sort, &self.expanded, date);
+            row = find(lines);
+        }
+        row.filter(|r| *r < self.visible.0 || *r >= self.visible.1)
     }
 
     fn group_row(
@@ -252,6 +310,9 @@ fn plant_row(
         colour,
     );
     progress_bar(painter, rect, plant, date, visuals.extreme_bg_color);
+    if plant.needs_water(date) {
+        draw_drop(painter, rect.left_center() + vec2(11.0, 0.0), 12.0);
+    }
 
     let status = if plant.age_days(date) < 0 {
         "Planned for"
@@ -259,9 +320,10 @@ fn plant_row(
         "Planted"
     };
     let response = response.on_hover_text(format!(
-        "{status} {} · {:.0} % grown",
+        "{status} {} · {:.0} % grown\nLast watered {}",
         plant.planted(),
-        100.0 * plant.progress(date)
+        100.0 * plant.progress(date),
+        plant.watered(),
     ));
 
     let mut action = None;
@@ -269,6 +331,9 @@ fn plant_row(
         action = Some(ListAction::Zoom(id));
     } else if response.clicked() {
         action = Some(ListAction::Select(id));
+    }
+    if action.is_none() && response.hovered() {
+        action = Some(ListAction::Hover(plant.lifespan()));
     }
     response.context_menu(|ui| {
         if ui.button("Zoom to").clicked() {
@@ -290,7 +355,9 @@ fn progress_bar(painter: &Painter, row: Rect, plant: &Plant, date: Date, track: 
     let progress = plant.progress(date);
     if progress > 0.0 {
         let fill = Rect::from_min_size(bar.min, vec2(bar.width() * progress, bar.height()));
-        let colour = if plant.is_mature(date) {
+        let colour = if plant.is_overdue(date) {
+            Color32::from_gray(120)
+        } else if plant.is_mature(date) {
             READY
         } else {
             GROWING
@@ -300,31 +367,8 @@ fn progress_bar(painter: &Painter, row: Rect, plant: &Plant, date: Date, track: 
 }
 
 impl OpenGarden {
-    pub(crate) fn apply_list_action(&mut self, action: ListAction, shift: bool) {
-        match action {
-            ListAction::Select(id) => {
-                if !shift {
-                    self.selected = vec![id];
-                } else if let Some(i) = self.selected.iter().position(|s| *s == id) {
-                    self.selected.remove(i);
-                } else {
-                    self.selected.push(id);
-                }
-            }
-            ListAction::SelectMany(ids) => self.selected = ids,
-            ListAction::Zoom(id) => self.zoom_to(id),
-            ListAction::Delete(id) => {
-                let label = self.beet.plants().get(&id).map_or_else(
-                    || "Deleted plant".to_owned(),
-                    |p| format!("Deleted {} #{id}", p.name()),
-                );
-                self.commit(label, Edit::Remove(id));
-            }
-        }
-    }
-
     /// Centres the canvas on a plant and zooms in until its footprint is easy to see.
-    fn zoom_to(&mut self, id: PlantId) {
+    pub(crate) fn zoom_to(&mut self, id: PlantId) {
         if let Some(plant) = self.beet.plants().get(&id) {
             let scale = self.camera.scale.max(40.0 / plant.size().max(1.0));
             self.camera.focus(plant.pos(), scale);

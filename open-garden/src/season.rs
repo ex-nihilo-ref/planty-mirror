@@ -1,10 +1,42 @@
 //! Months of the year, e.g. when something can be sown.
 use egui::{Color32, RichText, Ui};
 
+use crate::{
+    species::Species,
+    time::{Date, add_days},
+};
+
 const LETTERS: [&str; 12] = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+pub const MONTH_NAMES: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Months(u16);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lifespan {
+    pub name: &'static str,
+    pub planted: Date,
+    /// First day the plant can be harvested
+    pub ready: Date,
+    /// Last day of the harvest window
+    pub harvest_end: Date,
+}
+
+impl Lifespan {
+    #[must_use]
+    pub fn new(species: Species, planted: Date) -> Self {
+        let info = species.info();
+        let ready = add_days(planted, i32::from(info.days_to_maturity));
+        Self {
+            name: info.name,
+            planted,
+            ready,
+            harvest_end: add_days(ready, i32::from(info.harvest_days)),
+        }
+    }
+}
 
 impl Months {
     /// `from` to `to` inclusive, 1 = January. Wraps around the new year: `range(11, 2)` = Nov to Feb.
@@ -64,5 +96,13 @@ mod tests {
         let winter = Months::range(11, 2);
         assert!(winter.contains(12) && winter.contains(1) && !winter.contains(6));
         assert!(spring.or(winter).contains(1) && spring.or(winter).contains(4));
+    }
+
+    #[test]
+    fn lifespan_adds_up() {
+        let planted = jiff::civil::date(2026, 4, 1);
+        let span = Lifespan::new(Species::Radish, planted); // 28 days to maturity, 10 to harvest
+        assert_eq!(span.ready, jiff::civil::date(2026, 4, 29));
+        assert_eq!(span.harvest_end, jiff::civil::date(2026, 5, 9));
     }
 }

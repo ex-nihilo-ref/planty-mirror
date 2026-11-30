@@ -1,6 +1,8 @@
 use egui::{Align, Layout, ScrollArea, Vec2};
 
+use crate::app::plant_list::ListAction;
 use crate::app::summary::Summary;
+use crate::app::todo::Todo;
 use crate::app::{OpenGarden, VERSION_PERSON};
 use crate::beet::Beet;
 use crate::edit::Edit;
@@ -85,6 +87,7 @@ impl OpenGarden {
                 ui.checkbox(&mut self.show_garden_panel, "Garden panel");
                 ui.checkbox(&mut self.show_robot_panel, "Robot panel");
                 ui.checkbox(&mut self.show_grid, "Grid");
+                ui.checkbox(&mut self.show_season_strip, "Season strip");
             });
             ui.add_space(16.0);
 
@@ -123,6 +126,17 @@ impl OpenGarden {
                 if let Some(line) = self.robot.ui(ui, &self.beet, &self.selected, self.date) {
                     self.log.push(line);
                 }
+                let ids = self.robot.watered_plants();
+                if !ids.is_empty()
+                    && ui
+                        .button("Mark route as watered")
+                        .on_hover_text(
+                            "Sets the last watered date of these plants to the viewed date",
+                        )
+                        .clicked()
+                {
+                    self.mark_watered(&ids);
+                }
             });
     }
 
@@ -130,26 +144,37 @@ impl OpenGarden {
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                let mut action = None;
                 egui::CollapsingHeader::new("Properties")
                     .default_open(true)
                     .show(ui, |ui| self.properties_ui(ui));
+                egui::CollapsingHeader::new("To do")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        let armed = matches!(self.tool, Tool::Plant | Tool::Grid)
+                            .then_some(self.brush.species);
+                        action = Todo::new(&self.beet, self.date).ui(ui, self.date, armed);
+                    });
                 egui::CollapsingHeader::new("Summary")
                     .default_open(true)
                     .show(ui, |ui| {
-                        Summary::new(&self.beet, self.date).ui(ui, self.date);
+                        Summary::new(&self.beet, self.date).ui(ui, self.date)
                     });
                 ui.separator();
 
-                let mut action = None;
                 egui::CollapsingHeader::new(format!("Plants ({})", self.beet.plants().len()))
                     .id_salt("plants")
                     .default_open(true)
                     .show(ui, |ui| {
-                        action = self
-                            .plant_list
-                            .ui(ui, &self.beet, &self.selected, self.date);
+                        let from_list =
+                            self.plant_list
+                                .ui(ui, &self.beet, &self.selected, self.date);
+                        action = action.take().or(from_list);
                     });
                 if let Some(action) = action {
+                    if matches!(action, ListAction::Hover(_)) {
+                        ui.ctx().request_repaint(); // the strip shows it on the next frame
+                    }
                     let shift = ui.input(|i| i.modifiers.shift);
                     self.apply_list_action(action, shift);
                 }

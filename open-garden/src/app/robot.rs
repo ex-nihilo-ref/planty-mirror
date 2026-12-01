@@ -80,7 +80,7 @@ impl RobotPanel {
             .filter_map(|id| {
                 beet.plants()
                     .get(id)
-                    .filter(|p| p.growth(date) > 0.0)
+                    .filter(|p| p.is_planted(date))
                     .map(|p| (*id, p.pos()))
             })
             .collect();
@@ -131,16 +131,6 @@ impl RobotPanel {
             travel_mm / 1000.0,
             format_duration(self.timeline.total())
         ))
-    }
-
-    pub(crate) fn watered_plants(&self) -> Vec<PlantId> {
-        self.job
-            .iter()
-            .filter_map(|c| match c {
-                Command::Water(w) => Some(w.plant),
-                _ => None,
-            })
-            .collect()
     }
 
     fn step_command(&mut self, delta: isize) {
@@ -308,17 +298,32 @@ impl RobotPanel {
 
                 ui.add(
                     egui::DragValue::new(&mut self.opts.water_ms)
-                        .prefix("Medium water ")
+                        .prefix("Daily water (medium) ")
                         .suffix(" ms")
                         .range(0..=60_000),
-                );
+                )
+                .on_hover_text("Per plant and day. Low and high water plants get half and 1.5 times.");
 
-                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                     if ui
                         .add_enabled(!selected.is_empty(), egui::Button::new("Generate"))
+                        .on_hover_text("Route over the selected plants")
                         .clicked()
                     {
                         string = self.generate(beet, selected, date);
+                    }
+                    if ui
+                        .button("Water everything")
+                        .on_hover_text("Route over all plants planted by the viewed date")
+                        .clicked()
+                    {
+                        let ids: Vec<PlantId> = beet
+                            .plants()
+                            .iter()
+                            .filter(|(_, p)| p.is_planted(date))
+                            .map(|(id, _)| *id)
+                            .collect();
+                        string = self.generate(beet, &ids, date);
                     }
                     if ui
                         .add_enabled(!self.job.is_empty(), egui::Button::new("Copy commands"))

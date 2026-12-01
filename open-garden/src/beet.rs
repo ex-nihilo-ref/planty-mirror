@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2, vec2};
 use planty_protocol::{MACHINE, PlantId};
 
+use crate::activity::n_plants;
 use crate::camera::Camera;
 use crate::edit::Edit;
 use crate::grid::grid_points;
@@ -142,11 +143,12 @@ impl Beet {
     ) {
         let circles: Vec<(Pos2, f32)> = self.plants.values().map(|p| (p.pos(), p.size())).collect();
         let crowded = overlapping(&circles);
+        let selected: HashSet<PlantId> = selected.iter().copied().collect();
         for (i, (id, plant)) in self.plants.iter().enumerate() {
             let marks = Marks {
                 selected: selected.contains(id),
                 crowded: crowded.contains(&i),
-                thirsty: plant.needs_water(date),
+                overdue: plant.is_overdue(date),
             };
             plant.render(painter, camera, marks, plant.growth(date), theme);
         }
@@ -167,18 +169,19 @@ impl Beet {
     }
 
     fn draw_size_hint(&self, painter: &egui::Painter, camera: &Camera, theme: &Theme) {
+        let (w, h) = (self.size.x / 1000.0, self.size.y / 1000.0);
         painter.text(
-            camera.world_to_screen(self.origin),
+            camera.world_to_screen(self.origin) - Vec2::new(0.0, 4.0),
             Align2::LEFT_BOTTOM,
             format!(
-                "At: x={:.2}m y={:.2}m \nSize: {:.2}mx{:.2}m",
-                self.origin.x / 1000f32,
-                self.origin.y / 1000f32,
-                self.size.x / 1000f32,
-                self.size.y / 1000f32
+                "Bed {w:.2} × {h:.2} m · {:.1} m² · {}\nposition x {:.2} m, y {:.2} m",
+                w * h,
+                n_plants(self.plants.len()),
+                self.origin.x / 1000.0,
+                self.origin.y / 1000.0,
             ),
-            FontId::new(20f32, Monospace),
-            theme.outline,
+            FontId::proportional(14.0),
+            theme.text,
         );
     }
 

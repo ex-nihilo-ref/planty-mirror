@@ -1,7 +1,9 @@
 use egui::{Align, Layout, ScrollArea, Vec2};
 
+use crate::activity::n_plants;
 use crate::app::action::Action;
 use crate::app::plant_list::ListAction;
+use crate::app::settings::Dialog;
 use crate::app::summary::Summary;
 use crate::app::todo::Todo;
 use crate::app::{OpenGarden, VERSION_PERSON};
@@ -65,6 +67,14 @@ impl OpenGarden {
                 ui.checkbox(&mut self.show_grid, "Grid");
                 ui.checkbox(&mut self.show_season_strip, "Season strip");
             });
+            ui.menu_button("Help", |ui| {
+                if ui.button("Settings…").clicked() {
+                    self.dialog = Some(Dialog::Settings);
+                }
+                if ui.button("About").clicked() {
+                    self.dialog = Some(Dialog::About);
+                }
+            });
             ui.add_space(16.0);
 
             ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
@@ -75,21 +85,34 @@ impl OpenGarden {
 
     pub(crate) fn footer(&self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.label(format!(
-                "Open Garden version {} ({}) | part of ",
-                env!("CARGO_PKG_VERSION"),
-                VERSION_PERSON,
-            ));
-            ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
-            ui.label("!");
+            ui.label(n_plants(self.beet.plants().len()));
+            if !self.selected.is_empty() {
+                ui.separator();
+                ui.label(format!("{} selected", self.selected.len()));
+            }
+            let offset = time::days_between(time::today(), self.date);
+            if offset != 0 {
+                ui.separator();
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("Viewing {} ({offset:+} days)", self.date),
+                );
+            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 egui::warn_if_debug_build(ui);
                 if let Some(pos) = self.cursor {
-                    ui.label(format!("x={:.0}mm y={:.0}mm", pos.x, pos.y));
+                    let rel = pos - self.beet.origin();
+                    ui.label(format!("bed x={:.0} y={:.0} mm", rel.x, rel.y));
                 }
+                ui.separator();
+                ui.hyperlink_to("Planty", "https://gitlab.com/ex_nihilo/planty");
+                ui.label(format!(
+                    "v: {} ({}) | part of ",
+                    env!("CARGO_PKG_VERSION"),
+                    VERSION_PERSON,
+                ));
             });
         });
     }
@@ -101,17 +124,6 @@ impl OpenGarden {
                 ui.heading("Robot");
                 if let Some(line) = self.robot.ui(ui, &self.beet, &self.selected, self.date) {
                     self.log.push(line);
-                }
-                let ids = self.robot.watered_plants();
-                if !ids.is_empty()
-                    && ui
-                        .button("Mark route as watered")
-                        .on_hover_text(
-                            "Sets the last watered date of these plants to the viewed date",
-                        )
-                        .clicked()
-                {
-                    self.mark_watered(&ids);
                 }
             });
     }

@@ -13,7 +13,6 @@ pub(crate) enum Action {
     Delete,
     SelectAll,
     ZoomToSelection,
-    WaterToday,
     PlantedToday,
     ResetView,
     ZoomIn,
@@ -21,7 +20,7 @@ pub(crate) enum Action {
 }
 
 impl Action {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Redo,
         Self::Undo,
         Self::Copy,
@@ -30,7 +29,6 @@ impl Action {
         Self::Delete,
         Self::SelectAll,
         Self::ZoomToSelection,
-        Self::WaterToday,
         Self::PlantedToday,
         Self::ResetView,
         Self::ZoomIn,
@@ -47,7 +45,6 @@ impl Action {
             Self::Delete => "Delete",
             Self::SelectAll => "Select all",
             Self::ZoomToSelection => "Zoom to selection",
-            Self::WaterToday => "Watered today",
             Self::PlantedToday => "Planted today",
             Self::ResetView => "Reset view",
             Self::ZoomIn => "Zoom in",
@@ -98,7 +95,6 @@ impl OpenGarden {
             | Action::Duplicate
             | Action::Delete
             | Action::ZoomToSelection
-            | Action::WaterToday
             | Action::PlantedToday => has_selection,
             Action::ResetView | Action::ZoomIn | Action::ZoomOut => true,
         }
@@ -115,10 +111,6 @@ impl OpenGarden {
             Action::Delete => self.delete_selected(),
             Action::SelectAll => self.select_all(),
             Action::ZoomToSelection => self.zoom_to_selection(),
-            Action::WaterToday => {
-                let ids = self.selected.clone();
-                self.mark_watered(&ids);
-            }
             Action::PlantedToday => {
                 self.commit_selected("Changed planting date of", move |p| p.with_planted(date));
             }

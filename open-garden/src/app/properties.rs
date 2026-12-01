@@ -31,7 +31,6 @@ impl OpenGarden {
         if let [(id, plant)] = selected.as_slice() {
             self.position_rows(ui, *id, plant);
         }
-        self.watering_rows(ui, &selected);
 
         ui.separator();
         if ui.button("Delete").clicked() {
@@ -160,17 +159,6 @@ impl OpenGarden {
         }
         if rx.drag_stopped() || rx.lost_focus() || ry.drag_stopped() || ry.lost_focus() {
             self.open_prop = None;
-        }
-    }
-
-    fn watering_rows(&mut self, ui: &mut Ui, selected: &[(PlantId, Plant)]) {
-        let hint = "Sets the last watered date to the viewed date";
-        if ui.button("Watered today").on_hover_text(hint).clicked() {
-            let ids: Vec<PlantId> = selected.iter().map(|(id, _)| *id).collect();
-            self.mark_watered(&ids);
-        }
-        if let [(_, plant)] = selected {
-            ui.weak(format!("Last watered {}", plant.watered()));
         }
     }
 }

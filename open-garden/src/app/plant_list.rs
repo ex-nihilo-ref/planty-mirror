@@ -8,7 +8,6 @@ use planty_protocol::PlantId;
 use crate::{
     app::OpenGarden,
     beet::Beet,
-    icons::draw_drop,
     plant::Plant,
     season::Lifespan,
     species::Species,
@@ -44,6 +43,7 @@ pub(crate) enum ListAction {
     SelectMany(Vec<PlantId>),
     Zoom(PlantId),
     Delete(PlantId),
+    Remove(&'static str, Vec<PlantId>),
     Arm(Species),
     Hover(Lifespan),
 }
@@ -304,20 +304,17 @@ fn plant_row(
         color,
     );
     progress_bar(painter, rect, plant, date, visuals.extreme_bg_color);
-    if plant.needs_water(date) {
-        draw_drop(painter, rect.left_center() + vec2(11.0, 0.0), 12.0);
-    }
 
     let status = if plant.age_days(date) < 0 {
         "Planned for"
     } else {
         "Planted"
     };
+
     let response = response.on_hover_text(format!(
-        "{status} {} · {:.0} % grown\nLast watered {}",
+        "{status} {} · {:.0} % grown",
         plant.planted(),
         100.0 * plant.progress(date),
-        plant.watered(),
     ));
 
     let mut action = None;

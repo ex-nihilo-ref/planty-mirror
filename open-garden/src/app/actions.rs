@@ -180,11 +180,7 @@ impl OpenGarden {
         }
     }
 
-    /// Deletes plants in one undo step. A single plant is named in the label.
     pub(crate) fn delete_plants(&mut self, ids: &[PlantId]) {
-        if ids.is_empty() {
-            return;
-        }
         let label = match ids {
             [id] => self.beet.plants().get(id).map_or_else(
                 || "Deleted plant".to_owned(),
@@ -192,6 +188,17 @@ impl OpenGarden {
             ),
             _ => format!("Deleted {}", n_plants(ids.len())),
         };
+        self.remove_with_label(label, ids);
+    }
+
+    pub(crate) fn remove_plants(&mut self, verb: &str, ids: &[PlantId]) {
+        self.remove_with_label(format!("{verb} {}", n_plants(ids.len())), ids);
+    }
+
+    fn remove_with_label(&mut self, label: String, ids: &[PlantId]) {
+        if ids.is_empty() {
+            return;
+        }
         let edits = ids.iter().map(|id| Edit::Remove(*id)).collect();
         self.commit(label, Edit::Batch(edits));
     }

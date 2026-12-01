@@ -47,7 +47,13 @@ fn source(species: Species) -> ImageSource<'static> {
     clippy::cast_precision_loss,
     reason = "radius is small and non-negative; bucket is a power of two"
 )]
-pub fn paint(painter: &Painter, centre: Pos2, radius: f32, species: Species) -> bool {
+pub fn paint(
+    painter: &Painter,
+    centre: Pos2,
+    radius: f32,
+    species: Species,
+    tint: Color32,
+) -> bool {
     let ctx = painter.ctx();
     let ppp = ctx.pixels_per_point();
 
@@ -61,7 +67,7 @@ pub fn paint(painter: &Painter, centre: Pos2, radius: f32, species: Species) -> 
         Ok(TexturePoll::Ready { texture }) => {
             let rect = Rect::from_center_size(centre, Vec2::splat(2.0 * radius));
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            painter.image(texture.id, rect, uv, Color32::WHITE);
+            painter.image(texture.id, rect, uv, tint);
             true
         }
         Ok(TexturePoll::Pending { .. }) => {

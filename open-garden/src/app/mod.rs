@@ -12,6 +12,7 @@ mod profile;
 mod properties;
 mod robot;
 mod season_strip;
+mod settings;
 mod summary;
 mod todo;
 
@@ -21,6 +22,7 @@ use planty_protocol::{MACHINE, PlantId};
 
 use crate::activity::ActivityLog;
 use crate::app::plant_list::PlantList;
+use crate::app::settings::Dialog;
 use crate::app::{gesture::Gesture, properties::PropField, robot::RobotPanel};
 use crate::beet::Beet;
 use crate::camera::Camera;
@@ -87,6 +89,10 @@ pub struct OpenGarden {
     hover_span: Option<Lifespan>,
     #[serde(skip)]
     context_pos: Pos2,
+
+    #[serde(skip)]
+    dialog: Option<Dialog>,
+    timelapse_speed: f32,
 }
 
 impl Default for OpenGarden {
@@ -126,6 +132,8 @@ impl Default for OpenGarden {
             show_season_strip: true,
             hover_span: None,
             context_pos: Pos2::ZERO,
+            dialog: None,
+            timelapse_speed: 10.0,
         }
     }
 }
@@ -242,7 +250,7 @@ impl eframe::App for OpenGarden {
             self.hover_span = None;
         }
         if self.timelapse {
-            self.timelapse_days += ui.ctx().input(|i| i.stable_dt) * 10.0; // 10 days per second
+            self.timelapse_days += ui.ctx().input(|i| i.stable_dt) * self.timelapse_speed;
             let whole = self.timelapse_days.floor();
             self.timelapse_days -= whole;
             #[allow(clippy::cast_possible_truncation)]
@@ -292,6 +300,8 @@ impl eframe::App for OpenGarden {
         egui::CentralPanel::default().show(ui, |ui| {
             self.central_panel(ui);
         });
+
+        self.dialogs(ui.ctx());
     }
 }
 

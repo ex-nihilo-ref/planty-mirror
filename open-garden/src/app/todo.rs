@@ -16,28 +16,20 @@ pub(crate) struct Todo {
     ready: Vec<Vec<PlantId>>,
     /// Plants whose harvest window is over
     overdue: Vec<PlantId>,
-    thirsty: Vec<PlantId>,
 }
 
 impl Todo {
     pub(crate) fn new(beet: &Beet, date: Date) -> Self {
         let mut ready = vec![Vec::new(); Species::ALL.len()];
-        let (mut overdue, mut thirsty) = (Vec::new(), Vec::new());
+        let mut overdue = Vec::new();
         for (id, plant) in beet.plants() {
             if plant.is_overdue(date) {
                 overdue.push(*id);
             } else if plant.is_mature(date) {
                 ready[plant.species() as usize].push(*id);
             }
-            if plant.needs_water(date) {
-                thirsty.push(*id);
-            }
         }
-        Self {
-            ready,
-            overdue,
-            thirsty,
-        }
+        Self { ready, overdue }
     }
 
     /// `armed`: the species currently selected for the plant brush, if any.
@@ -54,34 +46,44 @@ impl Todo {
                 if !ids.is_empty()
                     && ui
                         .button(format!("{} ×{}", species.name(), ids.len()))
+                        .on_hover_text("Select these plants")
                         .clicked()
                 {
                     action = Some(ListAction::SelectMany(ids.clone()));
                 }
             }
         });
+        if total > 0
+            && ui
+                .button("Harvest all")
+                .on_hover_text("Remove all ready plants (undoable)")
+                .clicked()
+        {
+            let ids = self.ready.iter().flatten().copied().collect();
+            action = Some(ListAction::Remove("Harvested", ids));
+        }
 
         if !self.overdue.is_empty() {
             ui.add_space(6.0);
             ui.strong(format!("Past harvest ({})", self.overdue.len()));
-            let button = ui.button(format!("Select all {}", self.overdue.len()));
-            if button
-                .on_hover_text("The harvest window of these plants is over. Time to clear the bed?")
-                .clicked()
-            {
-                action = Some(ListAction::SelectMany(self.overdue.clone()));
-            }
-        }
-
-        ui.add_space(6.0);
-        ui.strong(format!("Needs water ({})", self.thirsty.len()));
-        if self.thirsty.is_empty() {
-            ui.weak("All plants are watered.");
-        } else if ui
-            .button(format!("Select all {}", self.thirsty.len()))
-            .clicked()
-        {
-            action = Some(ListAction::SelectMany(self.thirsty.clone()));
+            ui.horizontal(|ui| {
+                if ui
+                    .button(format!("Select all {}", self.overdue.len()))
+                    .on_hover_text(
+                        "The harvest window of these plants is over. Time to clear the bed?",
+                    )
+                    .clicked()
+                {
+                    action = Some(ListAction::SelectMany(self.overdue.clone()));
+                }
+                if ui
+                    .button("Clear")
+                    .on_hover_text("Remove them (undoable)")
+                    .clicked()
+                {
+                    action = Some(ListAction::Remove("Cleared", self.overdue.clone()));
+                }
+            });
         }
 
         ui.add_space(6.0);
@@ -123,13 +125,8 @@ impl OpenGarden {
             ListAction::Arm(species) => self.arm_brush(species),
             ListAction::Hover(span) => self.hover_span = Some(span),
             ListAction::Delete(id) => self.delete_plants(&[id]),
+            ListAction::Remove(verb, ids) => self.remove_plants(verb, &ids),
         }
-    }
-
-    /// Sets the last watered date of these plants to the viewed date (one undo step).
-    pub(crate) fn mark_watered(&mut self, ids: &[PlantId]) {
-        let date = self.date;
-        self.commit_changes("Watered", ids, move |p| p.with_watered(date));
     }
 
     /// Selects a species for the plant brush, like clicking its tile in the palette.
@@ -150,17 +147,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_ready_overdue_and_thirsty_plants() {
+    fn finds_ready_and_overdue_plants() {
         let today = date(2026, 6, 1);
         let mut beet = Beet::new(Pos2::ZERO, vec2(1200.0, 3000.0));
         beet.generate_demo_plants(today);
         let total = beet.plants().len();
 
-        // Demo plants are three quarters grown and were last watered when planted.
+        // Demo plants are three quarters grown.
         let now = Todo::new(&beet, today);
         assert!(now.ready.iter().all(Vec::is_empty));
         assert!(now.overdue.is_empty());
-        assert_eq!(now.thirsty.len(), total);
 
         // A year later every harvest window is over.
         let later = Todo::new(&beet, time::add_days(today, 400));

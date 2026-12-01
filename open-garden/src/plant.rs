@@ -3,10 +3,10 @@ use egui::{Color32, Painter, Pos2, Stroke, Vec2};
 use crate::{
     camera::Camera,
     growth,
-    icons::draw_drop,
     season::Lifespan,
     species::Species,
     sprites,
+    theme::OVERDUE,
     time::{self, Date},
 };
 
@@ -19,7 +19,7 @@ use crate::theme::Theme;
 pub struct Marks {
     pub selected: bool,
     pub crowded: bool,
-    pub thirsty: bool,
+    pub overdue: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -32,7 +32,6 @@ pub struct Plant {
     /// Radius of the Plant in mm
     size: f32,
     planted: Date,
-    watered: Date,
 }
 
 impl Plant {
@@ -42,7 +41,6 @@ impl Plant {
             pos,
             size,
             planted,
-            watered: planted,
         }
     }
 
@@ -68,30 +66,11 @@ impl Plant {
 
     #[must_use]
     pub fn with_planted(&self, planted: Date) -> Self {
-        Self {
-            planted,
-            watered: planted,
-            ..*self
-        }
+        Self { planted, ..*self }
     }
     #[must_use]
     pub fn age_days(&self, date: Date) -> i32 {
         time::days_between(self.planted, date)
-    }
-
-    pub fn watered(&self) -> Date {
-        self.watered
-    }
-
-    #[must_use]
-    pub fn with_watered(&self, watered: Date) -> Self {
-        Self { watered, ..*self }
-    }
-
-    #[must_use]
-    pub fn needs_water(&self, date: Date) -> bool {
-        self.age_days(date) >= 0
-            && time::days_between(self.watered, date) >= self.species.water().interval_days()
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -205,24 +184,37 @@ impl Plant {
             );
             return;
         }
-        stroke_inside(painter, pos, size, Stroke::new(width, color)); // footprint
+        let faded = marks.overdue && !marks.selected;
+        let outline = if faded {
+            color.gamma_multiply(0.5)
+        } else {
+            color
+        };
+        stroke_inside(painter, pos, size, Stroke::new(width, outline)); // footprint
+
         let grown = (size - width) * growth;
-        if grown < 5.0 || !sprites::paint(painter, pos, grown, self.species) {
-            painter.circle_filled(pos, grown.max(1.5), FALLBACK);
-        }
-        if marks.thirsty && size >= 8.0 {
-            let height = (size * 0.8).clamp(10.0, 18.0);
-            draw_drop(painter, pos + Vec2::new(-size, -size) * 0.7, height);
+        let (tint, fill) = if marks.overdue {
+            (OVERDUE, FALLBACK.gamma_multiply(0.5))
+        } else {
+            (Color32::WHITE, FALLBACK)
+        };
+        if grown < 5.0 || !sprites::paint(painter, pos, grown, self.species, tint) {
+            painter.circle_filled(pos, grown.max(1.5), fill);
         }
     }
 
     pub fn touches(&self, pos: Pos2) -> bool {
         pos.distance(self.pos) <= self.size
     }
+
+    #[must_use]
+    pub fn is_planted(&self, date: Date) -> bool {
+        self.age_days(date) >= 0
+    }
 }
 
 pub fn paint_icon(painter: &Painter, pos: Pos2, radius: f32, species: Species) {
-    if !sprites::paint(painter, pos, radius, species) {
+    if !sprites::paint(painter, pos, radius, species, Color32::WHITE) {
         painter.circle_filled(pos, radius, FALLBACK);
     }
 }
@@ -236,14 +228,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plants_get_thirsty() {
+    fn plants_exist_from_their_planting_date() {
         use jiff::civil::date;
         let planted = date(2026, 4, 1);
-        let plant = Plant::new(Species::Lettuce, Pos2::ZERO, 100.0, planted); // medium water: 4 days
-        assert!(!plant.needs_water(date(2026, 3, 31))); // not planted yet
-        assert!(!plant.needs_water(time::add_days(planted, 3)));
-        assert!(plant.needs_water(time::add_days(planted, 4)));
-        let watered = plant.with_watered(time::add_days(planted, 4));
-        assert!(!watered.needs_water(time::add_days(planted, 5)));
+        let plant = Plant::new(Species::Lettuce, Pos2::ZERO, 100.0, planted);
+        assert!(!plant.is_planted(date(2026, 3, 31)));
+        assert!(plant.is_planted(planted));
     }
 }

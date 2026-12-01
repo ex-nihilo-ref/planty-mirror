@@ -93,15 +93,6 @@ impl Water {
             Self::High => 1.5,
         }
     }
-
-    #[must_use]
-    pub fn interval_days(self) -> i32 {
-        match self {
-            Self::Low => 7,
-            Self::Medium => 4,
-            Self::High => 2,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -225,8 +216,8 @@ mod tests {
     }
 
     #[test]
-    fn thirstier_plants_need_water_more_often() {
-        assert!(Water::High.interval_days() < Water::Medium.interval_days());
-        assert!(Water::Medium.interval_days() < Water::Low.interval_days());
+    fn thirstier_plants_get_more_water() {
+        assert!(Water::High.factor() > Water::Medium.factor());
+        assert!(Water::Medium.factor() > Water::Low.factor());
     }
 }

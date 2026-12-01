@@ -34,9 +34,7 @@ impl OpenGarden {
             self.menu_item(ui, action);
         }
         ui.separator();
-        for action in [Action::WaterToday, Action::PlantedToday] {
-            self.menu_item(ui, action);
-        }
+        self.menu_item(ui, Action::PlantedToday);
     }
 
     /// Menu for empty ground.

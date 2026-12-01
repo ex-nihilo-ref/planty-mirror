@@ -1,7 +1,7 @@
 //! Small symbols drawn directly with the painter.
 use egui::{Color32, Painter, Pos2, Shape, Stroke, vec2};
 
-const WATER: Color32 = Color32::from_rgb(50, 140, 235);
+use crate::theme::WATER;
 
 /// A water drop, `height` pixels tall, centred on `centre`, with a white outline.
 pub fn draw_drop(painter: &Painter, centre: Pos2, height: f32) {

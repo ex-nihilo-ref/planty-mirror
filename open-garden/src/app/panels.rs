@@ -1,5 +1,6 @@
 use egui::{Align, Layout, ScrollArea, Vec2};
 
+use crate::app::action::Action;
 use crate::app::plant_list::ListAction;
 use crate::app::summary::Summary;
 use crate::app::todo::Todo;
@@ -10,6 +11,8 @@ use crate::species::{Category, Species};
 use crate::time;
 use crate::tool::Tool;
 
+const PROPERTIES_HEIGHT: f32 = 200.0;
+
 impl OpenGarden {
     pub(crate) fn header(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
@@ -18,70 +21,43 @@ impl OpenGarden {
                 if !is_web && ui.button("Quit").clicked() {
                     ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
-                let undo_text = self
-                    .history
-                    .undo_label()
-                    .map_or_else(|| "Undo".to_owned(), |l| format!("Undo {l}"));
-                let redo_text = self
-                    .history
-                    .redo_label()
-                    .map_or_else(|| "Redo".to_owned(), |l| format!("Redo {l}"));
-
+                let any_history = self.history.can_undo() || self.history.can_redo();
                 if ui
-                    .add_enabled(self.history.can_undo(), egui::Button::new(undo_text))
-                    .clicked()
-                {
-                    self.undo();
-                }
-                if ui
-                    .add_enabled(self.history.can_redo(), egui::Button::new(redo_text))
-                    .clicked()
-                {
-                    self.redo();
-                }
-                if ui
-                    .add_enabled(
-                        self.history.can_undo() || self.history.can_redo(),
-                        egui::Button::new("Clear history"),
-                    )
+                    .add_enabled(any_history, egui::Button::new("Clear history"))
                     .clicked()
                 {
                     self.history.clear();
                 }
-
                 if ui.button("Copy garden to clipboard").clicked() {
-                    ui.ctx().copy_text(
-                        serde_json::to_string(&self.beet).expect("Failed to serialise beet"),
-                    );
+                    match serde_json::to_string(&self.beet) {
+                        Ok(json) => ui.ctx().copy_text(json),
+                        Err(err) => log::warn!("Cannot serialise the garden: {err}"),
+                    }
                 }
             });
             ui.menu_button("Edit", |ui| {
-                let has_selection = !self.selected.is_empty();
-                if ui
-                    .add_enabled(has_selection, egui::Button::new("Duplicate (Ctrl+D)"))
-                    .clicked()
-                {
-                    self.duplicate_selected();
+                for action in [Action::Undo, Action::Redo] {
+                    self.menu_item(ui, action);
                 }
-                if ui
-                    .add_enabled(has_selection, egui::Button::new("Delete"))
-                    .clicked()
-                {
-                    self.delete_selected();
-                }
-                if ui.button("Select all (Ctrl+A)").clicked() {
-                    self.select_all();
+                ui.separator();
+                for action in [
+                    Action::Copy,
+                    Action::Cut,
+                    Action::Duplicate,
+                    Action::Delete,
+                    Action::SelectAll,
+                ] {
+                    self.menu_item(ui, action);
                 }
             });
             ui.menu_button("View", |ui| {
-                if ui.button("Reset").clicked() {
-                    self.camera.reset();
-                }
-                if ui.button("Zoom in").clicked() {
-                    self.camera.zoom(1.25f32);
-                }
-                if ui.button("Zoom out").clicked() {
-                    self.camera.zoom(0.80f32);
+                for action in [
+                    Action::ResetView,
+                    Action::ZoomIn,
+                    Action::ZoomOut,
+                    Action::ZoomToSelection,
+                ] {
+                    self.menu_item(ui, action);
                 }
                 ui.separator();
                 ui.checkbox(&mut self.show_garden_panel, "Garden panel");
@@ -147,7 +123,14 @@ impl OpenGarden {
                 let mut action = None;
                 egui::CollapsingHeader::new("Properties")
                     .default_open(true)
-                    .show(ui, |ui| self.properties_ui(ui));
+                    .show(ui, |ui| {
+                        ScrollArea::vertical()
+                            .id_salt("properties_scroll")
+                            .auto_shrink([false, false])
+                            .min_scrolled_height(PROPERTIES_HEIGHT)
+                            .max_height(PROPERTIES_HEIGHT)
+                            .show(ui, |ui| self.properties_ui(ui));
+                    });
                 egui::CollapsingHeader::new("To do")
                     .default_open(true)
                     .show(ui, |ui| {
@@ -158,7 +141,7 @@ impl OpenGarden {
                 egui::CollapsingHeader::new("Summary")
                     .default_open(true)
                     .show(ui, |ui| {
-                        Summary::new(&self.beet, self.date).ui(ui, self.date)
+                        Summary::new(&self.beet, self.date).ui(ui, self.date);
                     });
                 ui.separator();
 
@@ -281,16 +264,16 @@ impl OpenGarden {
     }
 
     pub(crate) fn date_bar(&mut self, ui: &mut egui::Ui) {
-        let before = self.date;
+        let mut date = self.date;
         if ui
             .small_button("◀")
             .on_hover_text("One week back")
             .clicked()
         {
-            self.shift_date(-7);
+            date = time::add_days(date, -7);
         }
         ui.add(
-            egui_extras::DatePickerButton::new(&mut self.date)
+            egui_extras::DatePickerButton::new(&mut date)
                 .id_salt("garden_date")
                 .calendar_week(false)
                 .start_end_years(2020..=2040),
@@ -300,14 +283,12 @@ impl OpenGarden {
             .on_hover_text("One week ahead")
             .clicked()
         {
-            self.shift_date(7);
+            date = time::add_days(date, 7);
         }
         if ui.small_button("Today").clicked() {
-            self.date = time::today();
+            date = time::today();
         }
         ui.toggle_value(&mut self.timelapse, "Time-lapse");
-        if self.date != before {
-            self.robot.clear(); // the route depends on how tall the plants are. Make `clear` pub(crate).
-        }
+        self.set_date(date);
     }
 }

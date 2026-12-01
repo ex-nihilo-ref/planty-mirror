@@ -12,6 +12,7 @@ use crate::{
     beet::Beet,
     season::{Lifespan, MONTH_NAMES},
     species::Species,
+    theme::{GROWTH, HARVEST},
     time::{self, Date},
     tool::Tool,
 };
@@ -19,8 +20,6 @@ use crate::{
 const BAR_HEIGHT: f32 = 58.0;
 const LABEL_ROW: f32 = 13.0;
 const SOW_ROW: f32 = 12.0;
-const SOW: Color32 = Color32::from_rgb(60, 160, 70);
-const HARVEST: Color32 = Color32::from_rgb(230, 170, 30);
 
 /// Maps days of the year to x positions.
 struct Year {
@@ -74,10 +73,10 @@ fn draw_lifespan(painter: &Painter, year: &Year, span: &Lifespan) {
         let rect = Rect::from_x_y_ranges(year.x_edge(from)..=year.x_edge(to), year.rect.y_range());
         painter.rect_filled(rect, 0.0, colour);
     };
-    band(span.planted, span.ready, SOW.gamma_multiply(0.25));
+    band(span.planted, span.ready, GROWTH.gamma_multiply(0.25));
     band(span.ready, span.harvest_end, HARVEST.gamma_multiply(0.35));
     for (date, colour) in [
-        (span.planted, SOW),
+        (span.planted, GROWTH),
         (span.ready, HARVEST),
         (span.harvest_end, HARVEST),
     ] {
@@ -127,18 +126,17 @@ fn draw_sowing(painter: &Painter, year: &Year, brush: Option<Species>) {
     let top = year.rect.top() + LABEL_ROW;
     let total = Species::ALL.len() as f32;
     for month in 1..=12u8 {
-        let weight = match brush {
-            Some(species) => f32::from(species.info().sow.contains(month)),
-            None => {
-                let fitting = Species::ALL.iter().filter(|s| s.info().sow.contains(month));
-                fitting.count() as f32 / total
-            }
+        let weight = if let Some(species) = brush {
+            f32::from(species.info().sow.contains(month))
+        } else {
+            let fitting = Species::ALL.iter().filter(|s| s.info().sow.contains(month));
+            fitting.count() as f32 / total
         };
         let band = Rect::from_x_y_ranges(
             year.month_x(month)..=year.month_x(month + 1),
             top..=top + SOW_ROW,
         );
-        painter.rect_filled(band, 0.0, SOW.gamma_multiply(0.12 + 0.88 * weight));
+        painter.rect_filled(band, 0.0, GROWTH.gamma_multiply(0.12 + 0.88 * weight));
     }
 }
 

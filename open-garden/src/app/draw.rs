@@ -3,13 +3,13 @@ use egui::{Align2, Color32, DragAndDrop, FontId, Pos2, Rect, Stroke};
 use crate::{
     OpenGarden,
     app::gesture::Gesture,
+    grid::MAX_POINTS,
     plant::{Marks, Plant, stroke_inside},
     species::Species,
     theme::Theme,
     tool::Tool,
 };
 
-pub const MAX_POINTS: usize = 2000;
 const COORDINATE_LINE: Stroke = Stroke {
     width: 0.5f32,
     color: Color32::BLACK,

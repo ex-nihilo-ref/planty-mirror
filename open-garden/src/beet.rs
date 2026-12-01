@@ -2,8 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use egui::{Align2, Color32, FontFamily::Monospace, FontId, Pos2, Rect, Stroke, Vec2, vec2};
-use jiff::civil::Date;
-use planty_protocol::PlantId;
+use planty_protocol::{MACHINE, PlantId};
 
 use crate::camera::Camera;
 use crate::edit::Edit;
@@ -12,7 +11,7 @@ use crate::overlap::overlapping;
 use crate::plant::{Marks, Plant};
 use crate::species::Species;
 use crate::theme::Theme;
-use crate::time;
+use crate::time::{self, Date};
 
 #[derive(Debug)]
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -35,12 +34,25 @@ impl Beet {
         }
     }
 
+    /// Repairs a beet that came from outside (clipboard, saved state): drops broken plants,
+    /// limits the bed to what the machine can reach and makes sure new ids don't collide.
+    #[allow(clippy::cast_precision_loss)]
     #[must_use]
     pub fn validated(mut self) -> Self {
-        if let Some((&max, _)) = self.plants.last_key_value()
-            && self.next_id <= max
+        let max = Vec2::new(MACHINE.x_max as f32, MACHINE.y_max as f32);
+        self.size = if self.size.is_finite() {
+            self.size.clamp(Vec2::splat(1.0), max)
+        } else {
+            max
+        };
+        if !self.origin.is_finite() {
+            self.origin = Pos2::ZERO;
+        }
+        self.plants.retain(|_, p| p.is_valid());
+        if let Some((&max_id, _)) = self.plants.last_key_value()
+            && self.next_id <= max_id
         {
-            self.next_id = max.next().expect("PlantId space exhausted");
+            self.next_id = max_id.next().expect("PlantId space exhausted");
         }
         self
     }

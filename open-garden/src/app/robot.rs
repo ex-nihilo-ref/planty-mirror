@@ -8,7 +8,7 @@ use crate::plant::stroke_inside;
 use crate::route::{
     HOME_Z, RouteOptions, RouteStats, Timeline, optimise, tallest_along, tour_cost,
 };
-use crate::theme::Theme;
+use crate::theme::{Theme, WATER};
 use crate::time::Date;
 
 const HEAD_RADIUS: f32 = 9.0;
@@ -170,7 +170,7 @@ impl RobotPanel {
         ctx.request_repaint();
     }
 
-    #[allow(clippy::cast_possible_truncation)]
+    #[allow(clippy::cast_possible_truncation, reason = "head radius is small")]
     pub fn draw(
         &self,
         painter: &egui::Painter,
@@ -212,7 +212,7 @@ impl RobotPanel {
             painter.circle_filled(
                 head,
                 radius + 6.0 + 10.0 * pulse,
-                Color32::from_rgba_unmultiplied(40, 120, 220, 110),
+                WATER.gamma_multiply(0.45),
             );
         }
 
@@ -236,7 +236,6 @@ impl RobotPanel {
     }
 
     fn draw_stops(&self, painter: &egui::Painter, camera: &Camera, beet: &Beet, index: usize) {
-        let blue = Color32::from_rgb(40, 120, 220);
         let mut number = 0;
         for (i, command) in self.job.iter().enumerate() {
             let Command::Water(w) = command else {
@@ -250,11 +249,11 @@ impl RobotPanel {
             let radius = plant.size() * camera.scale;
 
             if i < index {
-                stroke_inside(painter, pos, radius, Stroke::new(2.0, blue));
+                stroke_inside(painter, pos, radius, Stroke::new(2.0, WATER));
             }
             if radius >= 5.0 {
                 let badge = pos + Vec2::new(radius, -radius) * 0.7;
-                painter.circle_filled(badge, 8.0, blue);
+                painter.circle_filled(badge, 8.0, WATER);
                 painter.text(
                     badge,
                     Align2::CENTER_CENTER,

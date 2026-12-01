@@ -40,6 +40,13 @@ impl Axis {
     /// # Errors
     /// `OutOfRange` if the target lies outside `0..=length`.
     pub fn plan(&self, from: i32, to_mm: f32) -> Result<Move, Error> {
+        debug_assert!(
+            self.steps_per_mm > 0.0
+                && self.max_speed > 0.0
+                && self.accel > 0.0
+                && self.length > 0.0,
+            "axis values must be greater than zero: {self:?}"
+        );
         if !(0.0..=self.length).contains(&to_mm) {
             return Err(Error::OutOfRange);
         }
@@ -95,11 +102,6 @@ impl Move {
             i: 0,
         }
     }
-
-    #[must_use]
-    pub fn steps(&self) -> u32 {
-        self.steps
-    }
 }
 
 impl Iterator for Move {
@@ -125,6 +127,7 @@ impl Iterator for Move {
         (left, Some(left))
     }
 }
+impl ExactSizeIterator for Move {}
 
 /// Seconds to travel `distance` mm from standstill to standstill (trapezoid or triangle).
 #[must_use]

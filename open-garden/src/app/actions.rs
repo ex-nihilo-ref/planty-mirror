@@ -1,4 +1,5 @@
 use egui::{Pos2, Rect, Vec2};
+use planty_protocol::PlantId;
 
 use crate::{
     OpenGarden, activity::n_plants, app::properties::PropField, edit::Edit, grid::grid_points,
@@ -52,14 +53,6 @@ impl OpenGarden {
         self.robot.clear();
     }
 
-    pub(crate) fn delete_selected(&mut self) {
-        let edits: Vec<Edit> = self.selected.iter().map(|id| Edit::Remove(*id)).collect();
-        if !edits.is_empty() {
-            let n = edits.len();
-            self.commit(format!("Deleted {}", n_plants(n)), Edit::Batch(edits));
-        }
-    }
-
     /// Where plants would go for `area` (clipped to the bed). `None` = too many.
     pub(crate) fn grid_positions(&self, area: Rect) -> Option<Vec<Pos2>> {
         let area = area.intersect(self.beet.bounds());
@@ -100,26 +93,6 @@ impl OpenGarden {
         self.selected = ids; // in snake order, so "Generate Path" gives a sensible route
     }
 
-    pub(crate) fn commit_move(&mut self, delta: Vec2) {
-        if delta == Vec2::ZERO {
-            return;
-        }
-        let edits: Vec<Edit> = self
-            .selected
-            .iter()
-            .filter_map(|id| {
-                self.beet
-                    .plants()
-                    .get(id)
-                    .map(|p| Edit::Insert(*id, p.moved_by(delta)))
-            })
-            .collect();
-        if !edits.is_empty() {
-            let n = edits.len();
-            self.commit(format!("Moved {}", n_plants(n)), Edit::Batch(edits));
-        }
-    }
-
     pub(crate) fn place_plant(&mut self, species: Species, radius: f32, pos: Pos2) {
         if !self.beet.bounds().contains(pos) {
             return;
@@ -135,7 +108,7 @@ impl OpenGarden {
     pub(crate) fn selected_plants(&self) -> Vec<Plant> {
         self.selected
             .iter()
-            .filter_map(|id| self.beet.plants().get(id).cloned())
+            .filter_map(|id| self.beet.plants().get(id).copied())
             .collect()
     }
 
@@ -167,6 +140,77 @@ impl OpenGarden {
             return delta;
         };
         self.snapped(plant.pos() + delta) - plant.pos()
+    }
+
+    /// One edit per plant in `ids`: the plant is replaced by `change(plant)`.
+    pub(crate) fn changes(&self, ids: &[PlantId], change: impl Fn(&Plant) -> Plant) -> Vec<Edit> {
+        ids.iter()
+            .filter_map(|id| {
+                self.beet
+                    .plants()
+                    .get(id)
+                    .map(|p| Edit::Insert(*id, change(p)))
+            })
+            .collect()
+    }
+
+    /// Replaces plants in one undo step, labelled "<verb> <n plants>".
+    pub(crate) fn commit_changes(
+        &mut self,
+        verb: &str,
+        ids: &[PlantId],
+        change: impl Fn(&Plant) -> Plant,
+    ) {
+        let edits = self.changes(ids, change);
+        if !edits.is_empty() {
+            let n = edits.len();
+            self.commit(format!("{verb} {}", n_plants(n)), Edit::Batch(edits));
+        }
+    }
+
+    /// The same for the selection.
+    pub(crate) fn commit_selected(&mut self, verb: &str, change: impl Fn(&Plant) -> Plant) {
+        let ids = self.selected.clone();
+        self.commit_changes(verb, &ids, change);
+    }
+
+    pub(crate) fn commit_move(&mut self, delta: Vec2) {
+        if delta != Vec2::ZERO {
+            self.commit_selected("Moved", |p| p.moved_by(delta));
+        }
+    }
+
+    /// Deletes plants in one undo step. A single plant is named in the label.
+    pub(crate) fn delete_plants(&mut self, ids: &[PlantId]) {
+        if ids.is_empty() {
+            return;
+        }
+        let label = match ids {
+            [id] => self.beet.plants().get(id).map_or_else(
+                || "Deleted plant".to_owned(),
+                |p| format!("Deleted {} #{id}", p.name()),
+            ),
+            _ => format!("Deleted {}", n_plants(ids.len())),
+        };
+        let edits = ids.iter().map(|id| Edit::Remove(*id)).collect();
+        self.commit(label, Edit::Batch(edits));
+    }
+
+    pub(crate) fn delete_selected(&mut self) {
+        let ids = self.selected.clone();
+        self.delete_plants(&ids);
+    }
+
+    /// Selects `id`. With `extend` it is toggled in the selection instead of replacing it.
+    pub(crate) fn select_plant(&mut self, id: PlantId, extend: bool) {
+        if !extend {
+            self.selected.clear();
+        }
+        if let Some(i) = self.selected.iter().position(|s| *s == id) {
+            self.selected.remove(i);
+        } else {
+            self.selected.push(id);
+        }
     }
 }
 

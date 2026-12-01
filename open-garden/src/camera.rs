@@ -1,11 +1,10 @@
-use egui::{Pos2, Vec2};
+use egui::{Pos2, Rect, Vec2};
 
 const MIN_SCALE: f32 = 0.2;
 const MAX_SCALE: f32 = 4.0;
 
 const ZOOM_SPEED: f32 = 0.004;
 const PAN_SPEED: f32 = 500.0;
-const PAN_SMOOTHING: f32 = 30.0;
 
 #[derive(Debug)]
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -14,8 +13,6 @@ pub struct Camera {
     pub position: Pos2,
     #[serde(skip)]
     pub origin: Pos2,
-    #[serde(skip)]
-    velocity: Vec2,
     #[serde(skip)]
     viewport_size: Vec2,
 }
@@ -26,7 +23,6 @@ impl Default for Camera {
             scale: 1f32,
             position: Pos2::ZERO,
             origin: Pos2::ZERO,
-            velocity: Vec2::ZERO,
             viewport_size: Vec2::ZERO,
         }
     }
@@ -36,7 +32,6 @@ impl Camera {
     pub fn reset(&mut self) {
         self.scale = 1f32;
         self.position = Pos2::ZERO;
-        self.velocity = Vec2::ZERO;
     }
 
     pub fn world_to_screen(&self, world: Pos2) -> Pos2 {
@@ -62,7 +57,12 @@ impl Camera {
     pub fn focus(&mut self, world: Pos2, scale: f32) {
         self.scale = scale.clamp(MIN_SCALE, MAX_SCALE);
         self.position = (self.viewport_size / (2.0 * self.scale) - world.to_vec2()).to_pos2();
-        self.velocity = Vec2::ZERO;
+    }
+
+    pub fn fit(&mut self, rect: Rect) {
+        let size = rect.size().max(Vec2::splat(1.0));
+        let scale = (self.viewport_size.x / size.x).min(self.viewport_size.y / size.y) * 0.8;
+        self.focus(rect.center(), scale);
     }
 
     pub fn update(&mut self, ui: &egui::Ui, response: &egui::Response, primary_pans: bool) {
@@ -80,23 +80,12 @@ impl Camera {
         let left = held(&[egui::Key::ArrowLeft, egui::Key::A]);
         let right = held(&[egui::Key::ArrowRight, egui::Key::D]);
 
-        let dt = ui.input(|reader| reader.stable_dt).min(0.05);
-        let scroll = ui.input(|reader| reader.smooth_scroll_delta.y);
-        let pinch = ui.input(egui::InputState::zoom_delta);
-
         let axis = |pos: bool, neg: bool| f32::from(pos) - f32::from(neg);
         let dir = Vec2::new(axis(left, right), axis(up, down)).normalized();
-        let target = dir * PAN_SPEED;
 
-        // TODO: Not sure if velocity is really needed. This seams not to be an application where
-        // smooth navigation had any benefit.
-        self.velocity += (target - self.velocity) * (1.0 - (-PAN_SMOOTHING * dt).exp());
-        if dir == Vec2::ZERO && self.velocity.length() < 1.0 {
-            self.velocity = Vec2::ZERO;
-        }
-        self.position += self.velocity / self.scale * dt;
-
-        if self.velocity != Vec2::ZERO {
+        if dir != Vec2::ZERO {
+            let dt = ui.input(|i| i.stable_dt).min(0.05);
+            self.position += dir * PAN_SPEED / self.scale * dt;
             ui.ctx().request_repaint();
         }
 
@@ -107,6 +96,8 @@ impl Camera {
         }
 
         if let Some(cursor) = response.hover_pos() {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            let pinch = ui.input(egui::InputState::zoom_delta);
             let factor = pinch * (scroll * ZOOM_SPEED).exp();
             if (factor - 1.0).abs() > f32::EPSILON {
                 self.zoom_at(cursor, factor);
@@ -142,5 +133,18 @@ mod tests {
         cam.focus(Pos2::new(1000., 500.), 2.0);
         let centre = cam.world_to_screen(Pos2::new(1000., 500.));
         assert!((centre - Pos2::new(210., 120.)).length() < 1e-3);
+    }
+
+    #[test]
+    fn fit_keeps_the_rect_in_view() {
+        let mut cam = Camera {
+            origin: Pos2::ZERO,
+            viewport_size: Vec2::new(400., 200.),
+            ..Camera::default()
+        };
+        let rect = Rect::from_center_size(Pos2::new(500., 500.), Vec2::new(100., 100.));
+        cam.fit(rect);
+        let (a, b) = (cam.world_to_screen(rect.min), cam.world_to_screen(rect.max));
+        assert!(a.x >= 0.0 && a.y >= 0.0 && b.x <= 400.0 && b.y <= 200.0);
     }
 }

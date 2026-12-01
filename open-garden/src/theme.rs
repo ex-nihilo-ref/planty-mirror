@@ -1,6 +1,10 @@
 //! Colors that depend on the light/dark theme.
 use egui::{Color32, Visuals};
 
+pub const GROWTH: Color32 = Color32::from_rgb(60, 160, 70);
+pub const HARVEST: Color32 = Color32::from_rgb(230, 170, 30);
+pub const WATER: Color32 = Color32::from_rgb(50, 140, 235);
+
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
     pub outline: Color32,
@@ -15,7 +19,7 @@ impl Theme {
     pub fn new(visuals: &Visuals) -> Self {
         if visuals.dark_mode {
             Self {
-                outline: Color32::from_gray(215),
+                outline: Color32::from_gray(20),
                 selected: Color32::from_rgb(110, 170, 255),
                 crowded: Color32::from_rgb(255, 90, 90),
                 label: Color32::from_rgb(140, 190, 255),

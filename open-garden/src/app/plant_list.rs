@@ -1,19 +1,23 @@
 //! The plant list in the left panel
 use egui::{
-    Align2, Color32, ComboBox, Painter, Rect, ScrollArea, Sense, TextEdit, TextStyle, Ui, pos2,
-    vec2,
+    Align2, Color32, ComboBox, Painter, Rect, Response, ScrollArea, Sense, TextEdit, TextStyle, Ui,
+    pos2, vec2,
 };
 use planty_protocol::PlantId;
 
 use crate::{
-    app::OpenGarden, beet::Beet, icons::draw_drop, plant::Plant, season::Lifespan,
-    species::Species, time::Date,
+    app::OpenGarden,
+    beet::Beet,
+    icons::draw_drop,
+    plant::Plant,
+    season::Lifespan,
+    species::Species,
+    theme::{GROWTH, HARVEST},
+    time::Date,
 };
 
 const ROW_HEIGHT: f32 = 20.0;
 const LIST_HEIGHT: f32 = 360.0;
-const READY: Color32 = Color32::from_rgb(230, 170, 30);
-const GROWING: Color32 = Color32::from_rgb(60, 160, 70);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SortBy {
@@ -226,13 +230,9 @@ impl PlantList {
         ready: usize,
         open: bool,
     ) -> Option<ListAction> {
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+        let (rect, response) = row(ui, false);
         let visuals = ui.visuals();
         let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
-        }
         let font = TextStyle::Body.resolve(ui.style());
         let arrow = if open { "▼" } else { "▶" };
         painter.text(
@@ -255,7 +255,7 @@ impl PlantList {
                 Align2::RIGHT_CENTER,
                 format!("{ready} ready"),
                 font,
-                READY,
+                HARVEST,
             );
         }
 
@@ -283,16 +283,10 @@ fn plant_row(
     selected: bool,
     date: Date,
 ) -> Option<ListAction> {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+    let (rect, response) = row(ui, selected);
     let visuals = ui.visuals();
     let painter = ui.painter();
-    if selected {
-        painter.rect_filled(rect, 2.0, visuals.selection.bg_fill);
-    } else if response.hovered() {
-        painter.rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
-    }
-    let colour = if selected {
+    let color = if selected {
         visuals.selection.stroke.color
     } else {
         visuals.text_color()
@@ -307,7 +301,7 @@ fn plant_row(
             plant.pos().y
         ),
         TextStyle::Body.resolve(ui.style()),
-        colour,
+        color,
     );
     progress_bar(painter, rect, plant, date, visuals.extreme_bg_color);
     if plant.needs_water(date) {
@@ -358,9 +352,9 @@ fn progress_bar(painter: &Painter, row: Rect, plant: &Plant, date: Date, track: 
         let colour = if plant.is_overdue(date) {
             Color32::from_gray(120)
         } else if plant.is_mature(date) {
-            READY
+            HARVEST
         } else {
-            GROWING
+            GROWTH
         };
         painter.rect_filled(fill, 2.0, colour);
     }
@@ -374,6 +368,21 @@ impl OpenGarden {
             self.camera.focus(plant.pos(), scale);
         }
     }
+}
+
+/// A full-width clickable row with the selection or hover background.
+fn row(ui: &mut Ui, selected: bool) -> (Rect, Response) {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+    let visuals = ui.visuals();
+    if selected {
+        ui.painter()
+            .rect_filled(rect, 2.0, visuals.selection.bg_fill);
+    } else if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
+    }
+    (rect, response)
 }
 
 #[cfg(test)]

@@ -1,8 +1,9 @@
 //! Months of the year, e.g. when something can be sown.
-use egui::{Color32, RichText, Ui};
+use egui::{RichText, Ui};
 
 use crate::{
     species::Species,
+    theme::GROWTH,
     time::{Date, add_days},
 };
 
@@ -71,7 +72,7 @@ impl Months {
             for month in 1..=12u8 {
                 let mut text = RichText::new(LETTERS[usize::from(month - 1)]).monospace();
                 text = if self.contains(month) {
-                    text.color(Color32::from_rgb(60, 160, 70)).strong()
+                    text.color(GROWTH).strong()
                 } else {
                     text.weak()
                 };

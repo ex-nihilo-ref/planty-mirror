@@ -3,7 +3,7 @@ use egui::{Color32, Painter, Pos2, Stroke, Vec2};
 use crate::{
     camera::Camera,
     growth,
-    icons::{self, draw_drop},
+    icons::draw_drop,
     season::Lifespan,
     species::Species,
     sprites,
@@ -22,7 +22,7 @@ pub struct Marks {
     pub thirsty: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct Plant {
     #[serde(default)]
@@ -47,6 +47,11 @@ impl Plant {
     }
 
     #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.pos.is_finite() && self.size.is_finite() && (1.0..=1000.0).contains(&self.size)
+    }
+
+    #[must_use]
     pub fn lifespan(&self) -> Lifespan {
         Lifespan::new(self.species, self.planted)
     }
@@ -66,7 +71,7 @@ impl Plant {
         Self {
             planted,
             watered: planted,
-            ..self.clone()
+            ..*self
         }
     }
     #[must_use]
@@ -80,10 +85,7 @@ impl Plant {
 
     #[must_use]
     pub fn with_watered(&self, watered: Date) -> Self {
-        Self {
-            watered,
-            ..self.clone()
-        }
+        Self { watered, ..*self }
     }
 
     #[must_use]
@@ -146,33 +148,24 @@ impl Plant {
 
     #[must_use]
     pub fn with_species(&self, species: Species) -> Self {
-        Self {
-            species,
-            ..self.clone()
-        }
+        Self { species, ..*self }
     }
 
     #[must_use]
     pub fn with_size(&self, size: f32) -> Self {
-        Self {
-            size,
-            ..self.clone()
-        }
+        Self { size, ..*self }
     }
 
     #[must_use]
     pub fn with_pos(&self, pos: Pos2) -> Self {
-        Self {
-            pos,
-            ..self.clone()
-        }
+        Self { pos, ..*self }
     }
 
     #[must_use]
     pub fn moved_by(&self, delta: Vec2) -> Self {
         Self {
             pos: self.pos + delta,
-            ..self.clone()
+            ..*self
         }
     }
 

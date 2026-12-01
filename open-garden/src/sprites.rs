@@ -44,7 +44,8 @@ fn source(species: Species) -> ImageSource<'static> {
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    clippy::cast_precision_loss
+    clippy::cast_precision_loss,
+    reason = "radius is small and non-negative; bucket is a power of two"
 )]
 pub fn paint(painter: &Painter, centre: Pos2, radius: f32, species: Species) -> bool {
     let ctx = painter.ctx();

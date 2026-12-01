@@ -20,6 +20,7 @@ development, I report the current progress in more detail on
 | `firmware/`    | Firmware for the ESP32 (`async`, `no_std` Rust)                 |
 | `protocol/`    | Shared library for communication between app and robot |
 | `open-garden/` | Control app, runs natively and in the browser (WebAssembly)     |
+| `motion/`      | Step and trapezoid motion planning shared by app and firmware (`no_std`) |
 
 ## Board
 The electrical parts and their connections have become complex enough that a custom PCB makes sense. The design is still under development. Features:

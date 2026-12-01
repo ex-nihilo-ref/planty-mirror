@@ -18,3 +18,6 @@ open-garden/dist
 # Editor configs
 .nvim.lua
 .vscode/
+
+CONTEXT.md
+MATERIAL.md

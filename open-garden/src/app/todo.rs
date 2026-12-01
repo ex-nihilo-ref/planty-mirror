@@ -3,10 +3,8 @@ use planty_protocol::PlantId;
 
 use super::plant_list::ListAction;
 use crate::{
-    activity::n_plants,
     app::OpenGarden,
     beet::Beet,
-    edit::Edit,
     season::{Lifespan, MONTH_NAMES},
     species::Species,
     time::{self, Date},
@@ -119,27 +117,19 @@ impl Todo {
 impl OpenGarden {
     pub(crate) fn apply_list_action(&mut self, action: ListAction, shift: bool) {
         match action {
-            ListAction::Select(id) => {
-                if !shift {
-                    self.selected = vec![id];
-                } else if let Some(i) = self.selected.iter().position(|s| *s == id) {
-                    self.selected.remove(i);
-                } else {
-                    self.selected.push(id);
-                }
-            }
+            ListAction::Select(id) => self.select_plant(id, shift),
             ListAction::SelectMany(ids) => self.selected = ids,
             ListAction::Zoom(id) => self.zoom_to(id),
             ListAction::Arm(species) => self.arm_brush(species),
-            ListAction::Delete(id) => {
-                let label = self.beet.plants().get(&id).map_or_else(
-                    || "Deleted plant".to_owned(),
-                    |p| format!("Deleted {} #{id}", p.name()),
-                );
-                self.commit(label, Edit::Remove(id));
-            }
             ListAction::Hover(span) => self.hover_span = Some(span),
+            ListAction::Delete(id) => self.delete_plants(&[id]),
         }
+    }
+
+    /// Sets the last watered date of these plants to the viewed date (one undo step).
+    pub(crate) fn mark_watered(&mut self, ids: &[PlantId]) {
+        let date = self.date;
+        self.commit_changes("Watered", ids, move |p| p.with_watered(date));
     }
 
     /// Selects a species for the plant brush, like clicking its tile in the palette.
@@ -148,21 +138,6 @@ impl OpenGarden {
         self.grid.spacing = Vec2::splat(species.spacing());
         if self.tool != Tool::Grid {
             self.tool = Tool::Plant;
-        }
-    }
-
-    /// Sets the last watered date of these plants to the viewed date (one undo step).
-    pub(crate) fn mark_watered(&mut self, ids: &[PlantId]) {
-        let edits: Vec<Edit> = ids
-            .iter()
-            .filter_map(|id| {
-                let plant = self.beet.plants().get(id)?;
-                Some(Edit::Insert(*id, plant.with_watered(self.date)))
-            })
-            .collect();
-        if !edits.is_empty() {
-            let n = edits.len();
-            self.commit(format!("Watered {}", n_plants(n)), Edit::Batch(edits));
         }
     }
 }

@@ -14,58 +14,9 @@ struct PlantClip {
 }
 
 impl OpenGarden {
-    pub(crate) fn handle_clipboard(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
-            return;
-        }
-
-        let copy = ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Copy)));
-        let cut = ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Cut)));
-        if copy || cut {
-            let plants = self.selected_plants();
-            if !plants.is_empty()
-                && let Ok(json) = serde_json::to_string(&PlantClip {
-                    planty_plants: plants,
-                })
-            {
-                ctx.copy_text(json);
-            }
-            if cut {
-                self.delete_selected();
-            }
-        }
-
-        let pasted = ctx.input(|i| {
-            i.events.iter().find_map(|e| match e {
-                Event::Paste(text) => Some(text.clone()),
-                _ => None,
-            })
-        });
-        if let Some(text) = pasted {
-            if let Ok(clip) = serde_json::from_str::<PlantClip>(&text) {
-                self.paste_plants(clip.planty_plants);
-            } else {
-                match serde_json::from_str::<Beet>(&text) {
-                    Ok(beet) => {
-                        self.commit("Pasted garden", Edit::Replace(Box::new(beet.validated())));
-                    }
-                    Err(err) => log::warn!("Clipboard is neither plants nor a garden: {err}"),
-                }
-            }
-        }
-    }
-
     #[allow(clippy::cast_precision_loss)]
     fn paste_plants(&mut self, plants: Vec<Plant>) {
-        let plants: Vec<Plant> = plants
-            .into_iter()
-            .filter(|p| {
-                p.size().is_finite()
-                    && p.size() > 0.0
-                    && p.pos().x.is_finite()
-                    && p.pos().y.is_finite()
-            })
-            .collect();
+        let plants: Vec<Plant> = plants.into_iter().filter(Plant::is_valid).collect();
         if plants.is_empty() {
             return;
         }
@@ -96,5 +47,51 @@ impl OpenGarden {
 
     pub(crate) fn shift_date(&mut self, days: i32) {
         self.set_date(time::add_days(self.date, days));
+    }
+
+    pub(crate) fn copy_selection(&mut self, ctx: &egui::Context, cut: bool) {
+        let plants = self.selected_plants();
+        if plants.is_empty() {
+            return;
+        }
+        if let Ok(json) = serde_json::to_string(&PlantClip {
+            planty_plants: plants,
+        }) {
+            ctx.copy_text(json);
+        }
+        if cut {
+            self.delete_selected();
+        }
+    }
+
+    pub(crate) fn handle_clipboard(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+
+        let copy = ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Copy)));
+        let cut = ctx.input(|i| i.events.iter().any(|e| matches!(e, Event::Cut)));
+        if copy || cut {
+            self.copy_selection(ctx, cut);
+        }
+
+        let pasted = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        if let Some(text) = pasted {
+            if let Ok(clip) = serde_json::from_str::<PlantClip>(&text) {
+                self.paste_plants(clip.planty_plants);
+            } else {
+                match serde_json::from_str::<Beet>(&text) {
+                    Ok(beet) => {
+                        self.commit("Pasted garden", Edit::Replace(Box::new(beet.validated())));
+                    }
+                    Err(err) => log::warn!("Clipboard is neither plants nor a garden: {err}"),
+                }
+            }
+        }
     }
 }
